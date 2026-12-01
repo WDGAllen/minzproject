@@ -1,17 +1,46 @@
-# Bird Movement Projection
+# Video Projection
 
-Static browser-only prototype for the full minimum-intensity projection in `zproject_200.sh`.
+Create a grayscale brightness projection from a video in your browser. The app runs on your device; it does not upload the video.
 
-## Run locally
+**Open the app:** [wdgallen.github.io/minzproject](https://wdgallen.github.io/minzproject/)
 
-Serve this folder over HTTP (video decoding and local-file APIs are more reliable from a local origin):
+## Use the webpage
+
+1. Open the link above in a modern browser.
+2. Select **Choose a video** and choose a video file from your device. The browser must be able to decode the file.
+3. Choose the projection options, then select **Generate projection**.
+4. When processing finishes, review the results and select **Save image** under any projection to download it as a PNG.
+
+The full projection is always created. By default it is a **minimum projection**, which keeps the darkest value seen at each pixel across the video and is useful for making moving bright objects leave dark trails. Turn on **Use maximum projection** to keep the brightest value instead. The app combines the RGB channels into grayscale after building each projection.
+
+### Frame-set options
+
+Under **More projections**, select any combination of **Every 2nd frame** through **Every 10th frame**. Each selected interval creates that many offset projections, in addition to the full projection. For example, selecting **Every 2nd frame** makes two images: one from frames 1, 3, 5… and one from frames 2, 4, 6…. Selecting **Every 3rd frame** makes three complementary images. The images are labelled A, B, C, and so on. Selecting several intervals creates all of their images, so larger or more numerous frame sets take longer to process.
+
+**Show live full projection** displays a preview while the full projection is being processed. It is optional and can be turned off to avoid preview updates.
+
+## Example
+
+The first image shows the page and its controls. The remaining images are example projection results.
+
+![Video Projection page and options](Screenshot%202026-12-01%20at%2010.49.48.png)
+
+![Example minimum projection: birds above stone buildings](7428_MIN_Stack-4.jpg)
+
+![Example minimum projection: flock flight paths against the sky](6547_2_MIN_Stack-1.jpg)
+
+![Example minimum projection: birds over a field](projection-2-offset-0%20(1)%202.PNG)
+
+## Run a local copy
+
+To run the project from a downloaded copy of this repository, open a terminal in the project folder and start a local web server:
 
 ```sh
 python3 -m http.server 8000
 ```
 
-Then open `http://localhost:8000`. The selected video is processed locally in the browser and is never uploaded.
+Then open [http://localhost:8000](http://localhost:8000) in your browser.
 
-## Current scope
+## Notes
 
-The app uses the browser's native video decoder, reads frames through a canvas, accumulates per-channel RGB minima, then applies the reference luminance coefficients `0.299 / 0.587 / 0.114`. It intentionally omits stabilization and interval projections. Frame timing is estimated from the video duration with a 30 fps fallback; this is the first prototype's main validation point against FFmpeg output.
+The app uses the browser's video decoder and canvas to read frames. Frame timing is estimated from the video duration and available playback information, with a 30 fps fallback. Results can differ from FFmpeg output, especially for videos with unusual or variable frame timing. The project does not currently stabilize footage or create interval-based projections.
