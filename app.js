@@ -151,7 +151,7 @@ async function generateProjection() {
     debug('Frame processing complete', `processedFrames=${index}\npresentationGapsReported=${observedPresentationGaps}`);
     if (variants.some(v=>v.first)) throw new Error('Not enough non-empty video frames were decoded.');
     const outputVariants = includeColorProjection
-      ? [...variants, { step: 1, offset: 0, title: 'COLOR FULL PROJECTION', label: '', color: true, minimum: variants[0].minimum }]
+      ? variants.flatMap(v => [v, { ...v, title: `${v.title} — COLOUR`, color: true }])
       : variants;
     setProgress(99, `Building ${outputVariants.length} projection images…`);
     for (const v of outputVariants) {
@@ -163,7 +163,7 @@ async function generateProjection() {
       if(!group){group=document.createElement('section');group.dataset.group=v.title;group.className='projection-group';const heading=document.createElement('h3');heading.textContent=v.title;group.append(heading);resultImages.append(group);}
       const article=document.createElement('article'); if(v.label){const label=document.createElement('h4');label.textContent=`Image ${v.label}`;article.append(label);}
       const wrap=document.createElement('div');wrap.className='image-wrap';const img=document.createElement('img');img.src=url;img.width=width;img.height=height;img.alt=`${v.title}${v.label?` ${v.label}`:''} ${modeName}-intensity projection`;wrap.append(img);article.append(wrap);
-      const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;a.download=v.color?'projection-full-color.png':`projection-${v.step}-offset-${v.offset}.png`;a.click();});article.append(save);group.append(article);
+      const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;a.download=`projection-${v.step}-offset-${v.offset}${v.color?'-colour':''}.png`;a.click();});article.append(save);group.append(article);
       setProgress(99, `Built ${resultImages.querySelectorAll('article').length} of ${outputVariants.length} projection images…`);
     }
     resultPanel.hidden=false; previewPanel.hidden=true;
