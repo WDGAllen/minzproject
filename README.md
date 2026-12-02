@@ -43,4 +43,4 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
 
 ## Notes
 
-The app uses the browser's video decoder and canvas to read frames. Frame timing is estimated from the video duration and available playback information, with a 30 fps fallback. Results can differ from FFmpeg output, especially for videos with unusual or variable frame timing. The project does not currently stabilize footage or create interval-based projections.
+The app uses the browser's video decoder and `requestVideoFrameCallback` to read frames in presentation order. It processes the video at quarter speed and checks for frames the browser reports as dropped; if it detects a gap, it stops instead of silently producing incomplete projections. Use a modern browser that supports `requestVideoFrameCallback`. Results depend on the frames the browser can decode and present; the app does not currently stabilize footage or create interval-based projections.

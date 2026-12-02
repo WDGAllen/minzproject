@@ -51,15 +51,14 @@ function waitForEvent(target, event, timeout = 30000) {
   });
 }
 
-async function seekTo(time) {
-  if (Math.abs(video.currentTime - time) >= 0.0005) {
-    video.currentTime = time;
-    await waitForEvent(video, 'seeked');
-  }
-  // Safari can report `seeked` just before the hardware-decoded frame is
-  // presented. A short bounded delay avoids capturing a black frame without
-  // relying on requestVideoFrameCallback, which may not fire while paused.
-  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+function nextPresentedFrame() {
+  return new Promise((resolve, reject) => {
+    if (!video.requestVideoFrameCallback) {
+      reject(new Error('This browser does not support accurate frame-by-frame video processing.'));
+      return;
+    }
+    video.requestVideoFrameCallback((now, metadata) => resolve(metadata));
+  });
 }
 
 async function generateProjection() {
@@ -91,17 +90,22 @@ async function generateProjection() {
     const displayScale=Math.min(1,480/width,320/height);
     const previewCanvas = livePreview ? document.createElement('canvas') : null;
     if (previewCanvas) { previewCanvas.width=Math.max(1,Math.round(width*displayScale)); previewCanvas.height=Math.max(1,Math.round(height*displayScale)); previewPanel.hidden=false; }
-    const fps = Number(video.getVideoPlaybackQuality?.().totalVideoFrames) > 0 ? video.getVideoPlaybackQuality().totalVideoFrames / video.duration : 30;
-    const frameCount = Math.max(1, Math.ceil(video.duration * Math.min(Math.max(fps || 30, 1), 60)));
-    debug('Frame plan', `estimatedFps=${(fps || 30).toFixed(3)}\nframes=${frameCount}\ncanvas=${frameCanvas.width}x${frameCanvas.height}`);
+    debug('Frame plan', `decoder-driven presentation order\ncanvas=${frameCanvas.width}x${frameCanvas.height}`);
     setProgress(0, `Preparing ${width} × ${height} image…`);
-    for (let index = 0; index < frameCount; index += 1) {
-      const time = Math.min(video.duration - 0.001, index / Math.max(fps || 30, 1));
-      await seekTo(Math.max(0, time));
+    video.playbackRate = 0.25;
+    let index = 0;
+    let previousPresentedFrames = null;
+    await video.play();
+    while (true) {
+      const metadata = await nextPresentedFrame();
+      if (previousPresentedFrames !== null && metadata.presentedFrames > previousPresentedFrames + 1) {
+        throw new Error(`The browser dropped video frames near ${metadata.mediaTime.toFixed(2)} seconds. Try a lower-resolution clip or another browser.`);
+      }
+      previousPresentedFrames = metadata.presentedFrames;
       context.drawImage(video, 0, 0, width, height);
       const source = context.getImageData(0, 0, width, height).data;
       let sourceMax = Math.max(source[0], source[1], source[2]);
-      if (index < 3 || index === frameCount - 1) {
+      if (index < 3) {
         let nonBlack = 0;
         for (let p = 0; p < source.length; p += 4) if (source[p] || source[p + 1] || source[p + 2]) nonBlack += 1;
         debug(`Decoded frame ${index + 1}`, `time=${video.currentTime.toFixed(3)}\nreadyState=${video.readyState}\npixel[0]=rgb(${source[0]},${source[1]},${source[2]})\nnonBlackPixels=${nonBlack}/${width * height}\nsourceMax=${sourceMax}`);
@@ -118,16 +122,20 @@ async function generateProjection() {
       }
       for (const v of variants) if (index >= v.offset && (index-v.offset)%v.step===0) { const minimum=v.minimum; if(v.first){for(let p=0,q=0;q<minimum.length;p+=4,q+=3){minimum[q]=source[p];minimum[q+1]=source[p+1];minimum[q+2]=source[p+2];}v.first=false;} else {for(let p=0,q=0;q<minimum.length;p+=4,q+=3){minimum[q]=useMaximum?Math.max(minimum[q],source[p]):Math.min(minimum[q],source[p]);minimum[q+1]=useMaximum?Math.max(minimum[q+1],source[p+1]):Math.min(minimum[q+1],source[p+1]);minimum[q+2]=useMaximum?Math.max(minimum[q+2],source[p+2]):Math.min(minimum[q+2],source[p+2]);}} }
       const now=performance.now();
-      if (livePreview && !variants[0].first && (now-lastPreviewAt>=10000 || index===frameCount-1)) {
+      if (livePreview && !variants[0].first && now-lastPreviewAt>=10000) {
         const previewContext=previewCanvas.getContext('2d'); const image=previewContext.createImageData(previewCanvas.width,previewCanvas.height); const minimum=variants[0].minimum;
         for(let y=0;y<previewCanvas.height;y++)for(let x=0;x<previewCanvas.width;x++){const source=(Math.floor(y/displayScale)*width+Math.floor(x/displayScale))*3;const p=(y*previewCanvas.width+x)*4;const gray=Math.floor(.299*minimum[source]+.587*minimum[source+1]+.114*minimum[source+2]);image.data[p]=image.data[p+1]=image.data[p+2]=gray;image.data[p+3]=255;}
         previewContext.putImageData(image,0,0);
-        previewFrame.textContent=`Frame ${index+1} of about ${frameCount}`;
+        previewFrame.textContent=`Frame ${index+1} at ${metadata.mediaTime.toFixed(2)} s`;
         previewCanvas.toBlob(blob=>{if(blob){if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(blob);previewImage.src=previewUrl;}},'image/jpeg',0.82);
         lastPreviewAt=now;
       }
-      if (index % 2 === 0 || index === frameCount - 1) { setProgress((index + 1) / frameCount * 100, `Reading frame ${index + 1} of about ${frameCount}`); await new Promise(requestAnimationFrame); }
+      index += 1;
+      if (index % 2 === 0) setProgress(Math.min(99, video.currentTime / video.duration * 100), `Reading decoded frame ${index} at ${video.currentTime.toFixed(2)} s`);
+      if (video.ended || video.currentTime >= video.duration - 0.001) break;
     }
+    video.pause();
+    debug('Frame processing complete', `decodedFrames=${index}`);
     if (variants.some(v=>v.first)) throw new Error('Not enough non-empty video frames were decoded.');
     for (const v of variants) {
       const output=context.createImageData(width,height);
