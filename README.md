@@ -11,6 +11,8 @@ Create a grayscale brightness projection from a video in your browser. The app r
 3. Choose the projection options, then select **Generate projection**.
 4. When processing finishes, review the results and select **Save image** under any projection to download it as a PNG.
 
+Keep the browser tab open and visible while processing. Browsers can throttle or pause video-frame callbacks in background tabs, which can slow processing or affect the frames the page receives.
+
 The full projection is always created. By default it is a **minimum projection**, which keeps the darkest value seen at each pixel across the video and is useful for making moving bright objects leave dark trails. Turn on **Use maximum projection** to keep the brightest value instead. The app combines the RGB channels into grayscale after building each projection.
 
 ### Frame-set options
@@ -43,4 +45,4 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
 
 ## Notes
 
-The app uses the browser's video decoder and `requestVideoFrameCallback` to read frames in presentation order. It processes the video at quarter speed and checks for frames the browser reports as dropped; if it detects a gap, it stops instead of silently producing incomplete projections. Use a modern browser that supports `requestVideoFrameCallback`. Results depend on the frames the browser can decode and present; the app does not currently stabilize footage or create interval-based projections.
+The app uses the browser's video decoder and `requestVideoFrameCallback` to read frames in presentation order. It processes the video at quarter speed and reports the number of frames processed and any presentation gaps reported by the browser. Use a modern browser that supports `requestVideoFrameCallback`. Results depend on the frames the browser can decode and present; the app does not currently stabilize footage or create interval-based projections.
