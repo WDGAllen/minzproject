@@ -94,17 +94,12 @@ async function generateProjection() {
     setProgress(0, `Preparing ${width} × ${height} image…`);
     video.playbackRate = 0.25;
     let index = 0;
-    let previousPresentedFrames = null;
     await video.play();
     while (true) {
       const metadata = await nextPresentedFrame();
       // Freeze the presented frame while its pixels are accumulated. This
       // prevents heavy canvas work from making real-time playback skip ahead.
       video.pause();
-      if (previousPresentedFrames !== null && metadata.presentedFrames > previousPresentedFrames + 1) {
-        throw new Error(`The browser dropped video frames near ${metadata.mediaTime.toFixed(2)} seconds. Try a lower-resolution clip or another browser.`);
-      }
-      previousPresentedFrames = metadata.presentedFrames;
       context.drawImage(video, 0, 0, width, height);
       const source = context.getImageData(0, 0, width, height).data;
       let sourceMax = Math.max(source[0], source[1], source[2]);
@@ -112,16 +107,6 @@ async function generateProjection() {
         let nonBlack = 0;
         for (let p = 0; p < source.length; p += 4) if (source[p] || source[p + 1] || source[p + 2]) nonBlack += 1;
         debug(`Decoded frame ${index + 1}`, `time=${video.currentTime.toFixed(3)}\nreadyState=${video.readyState}\npixel[0]=rgb(${source[0]},${source[1]},${source[2]})\nnonBlackPixels=${nonBlack}/${width * height}\nsourceMax=${sourceMax}`);
-      }
-      // Safari can return a completely black canvas for the first read at
-      // time 0 even though the video metadata is ready. Do not seed the
-      // minimum accumulator with that transient empty read.
-      if (variants.every(v=>v.first) && sourceMax === 0) {
-        for (let p=4; p<source.length && sourceMax===0; p+=4) sourceMax=Math.max(sourceMax,source[p],source[p+1],source[p+2]);
-      }
-      if (variants.every(v=>v.first) && sourceMax === 0) {
-        debug(`Skipped empty decoded frame ${index + 1}`, 'The first canvas read was all black; accumulator not initialized.');
-        continue;
       }
       for (const v of variants) if (index >= v.offset && (index-v.offset)%v.step===0) { const minimum=v.minimum; if(v.first){for(let p=0,q=0;q<minimum.length;p+=4,q+=3){minimum[q]=source[p];minimum[q+1]=source[p+1];minimum[q+2]=source[p+2];}v.first=false;} else {for(let p=0,q=0;q<minimum.length;p+=4,q+=3){minimum[q]=useMaximum?Math.max(minimum[q],source[p]):Math.min(minimum[q],source[p]);minimum[q+1]=useMaximum?Math.max(minimum[q+1],source[p+1]):Math.min(minimum[q+1],source[p+1]);minimum[q+2]=useMaximum?Math.max(minimum[q+2],source[p+2]):Math.min(minimum[q+2],source[p+2]);}} }
       const now=performance.now();
