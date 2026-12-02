@@ -16,7 +16,7 @@
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">V6P1</span>
+      <span class="build-id" aria-label="Build version">D2F7</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device.</p>
@@ -31,6 +31,7 @@
         <input id="video-file" type="file" accept="video/*,.mov" />
         <p id="file-name" class="file-name" aria-live="polite">No video selected</p>
         <button id="generate" class="primary" type="button" disabled>Generate projection</button>
+        <p class="options-note">Keep this tab open and visible while projections are being created. Browsers may slow or pause frame processing when you switch tabs.</p>
         <fieldset class="output-options">
           <legend>More projections</legend>
           <p class="options-note">Extra projections take longer to create.</p>
@@ -88,6 +89,6 @@
       <video id="video" muted playsinline preload="metadata" aria-hidden="true"></video>
       <canvas id="frame-canvas" hidden></canvas>
     </main>
-    <script src="app.js?v=V6P1"></script>
+    <script src="app.js?v=D2F7"></script>
   </body>
 </html>
