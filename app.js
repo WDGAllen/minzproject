@@ -58,6 +58,10 @@ function nextPresentedFrame() {
       return;
     }
     let callbackId;
+    if (video.ended) {
+      resolve(null);
+      return;
+    }
     const cleanup = () => video.removeEventListener('ended', onEnded);
     const onEnded = () => {
       cleanup();
@@ -105,13 +109,20 @@ async function generateProjection() {
     setProgress(0, `Preparing ${width} × ${height} image…`);
     video.playbackRate = 0.25;
     let index = 0;
+    let previousPresentedFrames = null;
+    let observedPresentationGaps = 0;
+    let nextFrame = nextPresentedFrame();
     await video.play();
     while (true) {
-      const metadata = await nextPresentedFrame();
+      const metadata = await nextFrame;
       if (!metadata) break;
-      // Freeze the presented frame while its pixels are accumulated. This
-      // prevents heavy canvas work from making real-time playback skip ahead.
+      // Pause as soon as a frame is presented, then arm the next callback
+      // before resuming so no frame can slip through between iterations.
       video.pause();
+      if (previousPresentedFrames !== null && metadata.presentedFrames > previousPresentedFrames + 1) {
+        observedPresentationGaps += metadata.presentedFrames - previousPresentedFrames - 1;
+      }
+      previousPresentedFrames = metadata.presentedFrames;
       context.drawImage(video, 0, 0, width, height);
       const source = context.getImageData(0, 0, width, height).data;
       let sourceMax = Math.max(source[0], source[1], source[2]);
@@ -132,11 +143,11 @@ async function generateProjection() {
       }
       index += 1;
       if (index % 2 === 0) setProgress(Math.min(99, video.currentTime / video.duration * 100), `Reading decoded frame ${index} at ${video.currentTime.toFixed(2)} s`);
-      if (video.ended || video.currentTime >= video.duration - 0.001) break;
+      nextFrame = nextPresentedFrame();
       await video.play();
     }
     video.pause();
-    debug('Frame processing complete', `decodedFrames=${index}`);
+    debug('Frame processing complete', `processedFrames=${index}\npresentationGapsReported=${observedPresentationGaps}`);
     if (variants.some(v=>v.first)) throw new Error('Not enough non-empty video frames were decoded.');
     setProgress(99, `Building ${variants.length} projection images…`);
     for (const v of variants) {
@@ -151,7 +162,8 @@ async function generateProjection() {
       const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;a.download=`projection-${v.step}-offset-${v.offset}.png`;a.click();});article.append(save);group.append(article);
       setProgress(99, `Built ${resultImages.querySelectorAll('article').length} of ${variants.length} projection images…`);
     }
-    resultPanel.hidden=false; previewPanel.hidden=true; setProgress(100,'Projections ready.');
+    resultPanel.hidden=false; previewPanel.hidden=true;
+    setProgress(100, `Projections ready. Processed ${index} frames; browser-reported presentation gaps: ${observedPresentationGaps}.`);
   } catch (error) { console.error(error); debug('ERROR', `${error?.name || 'Error'}: ${error?.message || error}`); errorBox.textContent = `Processing stopped: ${error?.message || 'the video could not be decoded.'}`; errorBox.hidden = false; }
   finally { progressPanel.hidden=true; generateButton.disabled = !selectedFile; fileInput.disabled = false; video.removeAttribute('src'); video.load(); }
 }
