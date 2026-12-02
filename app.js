@@ -98,6 +98,9 @@ async function generateProjection() {
     await video.play();
     while (true) {
       const metadata = await nextPresentedFrame();
+      // Freeze the presented frame while its pixels are accumulated. This
+      // prevents heavy canvas work from making real-time playback skip ahead.
+      video.pause();
       if (previousPresentedFrames !== null && metadata.presentedFrames > previousPresentedFrames + 1) {
         throw new Error(`The browser dropped video frames near ${metadata.mediaTime.toFixed(2)} seconds. Try a lower-resolution clip or another browser.`);
       }
@@ -133,6 +136,7 @@ async function generateProjection() {
       index += 1;
       if (index % 2 === 0) setProgress(Math.min(99, video.currentTime / video.duration * 100), `Reading decoded frame ${index} at ${video.currentTime.toFixed(2)} s`);
       if (video.ended || video.currentTime >= video.duration - 0.001) break;
+      await video.play();
     }
     video.pause();
     debug('Frame processing complete', `decodedFrames=${index}`);
@@ -149,7 +153,7 @@ async function generateProjection() {
       const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;a.download=`projection-${v.step}-offset-${v.offset}.png`;a.click();});article.append(save);group.append(article);
     }
     resultPanel.hidden=false; previewPanel.hidden=true; setProgress(100,'Projections ready.');
-  } catch (error) { console.error(error); debug('ERROR', `${error?.name || 'Error'}: ${error?.message || error}`); errorBox.textContent = 'This video could not be processed. Try another video or a shorter recording.'; errorBox.hidden = false; }
+  } catch (error) { console.error(error); debug('ERROR', `${error?.name || 'Error'}: ${error?.message || error}`); errorBox.textContent = `Processing stopped: ${error?.message || 'the video could not be decoded.'}`; errorBox.hidden = false; }
   finally { progressPanel.hidden=true; generateButton.disabled = !selectedFile; fileInput.disabled = false; video.removeAttribute('src'); video.load(); }
 }
 
