@@ -57,7 +57,18 @@ function nextPresentedFrame() {
       reject(new Error('This browser does not support accurate frame-by-frame video processing.'));
       return;
     }
-    video.requestVideoFrameCallback((now, metadata) => resolve(metadata));
+    let callbackId;
+    const cleanup = () => video.removeEventListener('ended', onEnded);
+    const onEnded = () => {
+      cleanup();
+      if (callbackId !== undefined) video.cancelVideoFrameCallback?.(callbackId);
+      resolve(null);
+    };
+    video.addEventListener('ended', onEnded, { once: true });
+    callbackId = video.requestVideoFrameCallback((now, metadata) => {
+      cleanup();
+      resolve(metadata);
+    });
   });
 }
 
@@ -97,6 +108,7 @@ async function generateProjection() {
     await video.play();
     while (true) {
       const metadata = await nextPresentedFrame();
+      if (!metadata) break;
       // Freeze the presented frame while its pixels are accumulated. This
       // prevents heavy canvas work from making real-time playback skip ahead.
       video.pause();
@@ -126,6 +138,7 @@ async function generateProjection() {
     video.pause();
     debug('Frame processing complete', `decodedFrames=${index}`);
     if (variants.some(v=>v.first)) throw new Error('Not enough non-empty video frames were decoded.');
+    setProgress(99, `Building ${variants.length} projection images…`);
     for (const v of variants) {
       const output=context.createImageData(width,height);
       for(let p=0,q=0;q<v.minimum.length;p+=4,q+=3){const gray=Math.floor(.299*v.minimum[q]+.587*v.minimum[q+1]+.114*v.minimum[q+2]);output.data[p]=output.data[p+1]=output.data[p+2]=gray;output.data[p+3]=255;}
@@ -136,6 +149,7 @@ async function generateProjection() {
       const article=document.createElement('article'); if(v.label){const label=document.createElement('h4');label.textContent=`Image ${v.label}`;article.append(label);}
       const wrap=document.createElement('div');wrap.className='image-wrap';const img=document.createElement('img');img.src=url;img.width=width;img.height=height;img.alt=`${v.title}${v.label?` ${v.label}`:''} ${modeName}-intensity projection`;wrap.append(img);article.append(wrap);
       const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;a.download=`projection-${v.step}-offset-${v.offset}.png`;a.click();});article.append(save);group.append(article);
+      setProgress(99, `Built ${resultImages.querySelectorAll('article').length} of ${variants.length} projection images…`);
     }
     resultPanel.hidden=false; previewPanel.hidden=true; setProgress(100,'Projections ready.');
   } catch (error) { console.error(error); debug('ERROR', `${error?.name || 'Error'}: ${error?.message || error}`); errorBox.textContent = `Processing stopped: ${error?.message || 'the video could not be decoded.'}`; errorBox.hidden = false; }
