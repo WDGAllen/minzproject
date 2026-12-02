@@ -91,6 +91,7 @@ async function generateProjection() {
     frameCanvas.width = width; frameCanvas.height = height;
     const context = frameCanvas.getContext('2d', { willReadFrequently: true });
     const useMaximum = document.querySelector('#projection-mode').checked;
+    const includeColorProjection = document.querySelector('#color-projections').checked;
     const modeName = useMaximum ? 'maximum' : 'minimum';
     const variants = [{ step: 1, offset: 0, title: 'FULL PROJECTION', label: '' }];
     if (document.querySelector('#every-2').checked) for (let offset=0; offset<2; offset++) variants.push({step:2,offset,title:'EVERY 2ND FRAME',label:String.fromCharCode(65+offset)});
@@ -149,18 +150,21 @@ async function generateProjection() {
     video.pause();
     debug('Frame processing complete', `processedFrames=${index}\npresentationGapsReported=${observedPresentationGaps}`);
     if (variants.some(v=>v.first)) throw new Error('Not enough non-empty video frames were decoded.');
-    setProgress(99, `Building ${variants.length} projection images…`);
-    for (const v of variants) {
+    const outputVariants = includeColorProjection
+      ? [...variants, { step: 1, offset: 0, title: 'COLOR FULL PROJECTION', label: '', color: true, minimum: variants[0].minimum }]
+      : variants;
+    setProgress(99, `Building ${outputVariants.length} projection images…`);
+    for (const v of outputVariants) {
       const output=context.createImageData(width,height);
-      for(let p=0,q=0;q<v.minimum.length;p+=4,q+=3){const gray=Math.floor(.299*v.minimum[q]+.587*v.minimum[q+1]+.114*v.minimum[q+2]);output.data[p]=output.data[p+1]=output.data[p+2]=gray;output.data[p+3]=255;}
+      for(let p=0,q=0;q<v.minimum.length;p+=4,q+=3){if(v.color){output.data[p]=v.minimum[q];output.data[p+1]=v.minimum[q+1];output.data[p+2]=v.minimum[q+2];}else{const gray=Math.floor(.299*v.minimum[q]+.587*v.minimum[q+1]+.114*v.minimum[q+2]);output.data[p]=output.data[p+1]=output.data[p+2]=gray;}output.data[p+3]=255;}
       context.putImageData(output,0,0); const blob=await new Promise(resolve=>frameCanvas.toBlob(resolve,'image/png')); const url=URL.createObjectURL(blob); outputUrls.push(url);
       if (!v.label) resultSize.textContent=`${width} × ${height}`;
       let group=resultImages.querySelector(`[data-group="${v.title}"]`);
       if(!group){group=document.createElement('section');group.dataset.group=v.title;group.className='projection-group';const heading=document.createElement('h3');heading.textContent=v.title;group.append(heading);resultImages.append(group);}
       const article=document.createElement('article'); if(v.label){const label=document.createElement('h4');label.textContent=`Image ${v.label}`;article.append(label);}
       const wrap=document.createElement('div');wrap.className='image-wrap';const img=document.createElement('img');img.src=url;img.width=width;img.height=height;img.alt=`${v.title}${v.label?` ${v.label}`:''} ${modeName}-intensity projection`;wrap.append(img);article.append(wrap);
-      const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;a.download=`projection-${v.step}-offset-${v.offset}.png`;a.click();});article.append(save);group.append(article);
-      setProgress(99, `Built ${resultImages.querySelectorAll('article').length} of ${variants.length} projection images…`);
+      const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;a.download=v.color?'projection-full-color.png':`projection-${v.step}-offset-${v.offset}.png`;a.click();});article.append(save);group.append(article);
+      setProgress(99, `Built ${resultImages.querySelectorAll('article').length} of ${outputVariants.length} projection images…`);
     }
     resultPanel.hidden=false; previewPanel.hidden=true;
     setProgress(100, `Projections ready. Processed ${index} frames; browser-reported presentation gaps: ${observedPresentationGaps}.`);
