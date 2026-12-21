@@ -9,6 +9,7 @@ const progressDetail = document.querySelector('#progress-detail');
 const resultPanel = document.querySelector('#result-panel');
 const resultImages = document.querySelector('#result-images');
 const resultSize = document.querySelector('#result-size');
+const resultSummary = document.querySelector('#result-summary');
 const previewPanel = document.querySelector('#preview-panel');
 const previewImage = document.querySelector('#preview-image');
 const previewFrame = document.querySelector('#preview-frame');
@@ -91,11 +92,9 @@ async function generateProjection() {
     const height = await videoTrack.getDisplayHeight();
     const duration = await videoTrack.computeDuration();
     if (!width || !height || !Number.isFinite(duration) || duration <= 0) throw new Error('This video has no usable picture data.');
-    const packetStats = await videoTrack.computePacketStats();
-    const frameCount = packetStats.packetCount;
     const sink = new VideoSampleSink(videoTrack);
     debugLog.textContent = '';
-    debug('Metadata loaded', `file=${selectedFile.name}\nvideo=${width}x${height}\nduration=${duration.toFixed(3)} s\ndecodedVideoPackets=${frameCount}`);
+    debug('Metadata loaded', `file=${selectedFile.name}\nvideo=${width}x${height}\nduration=${duration.toFixed(3)} s`);
     frameCanvas.width = width; frameCanvas.height = height;
     const context = frameCanvas.getContext('2d', { willReadFrequently: true });
     const useMaximum = document.querySelector('#projection-mode').checked;
@@ -158,13 +157,13 @@ async function generateProjection() {
         lastPreviewAt=now;
       }
       index += 1;
-      if (index % 2 === 0 || index === frameCount) {
-        const percent = frameCount > 0 ? Math.min(99, index / frameCount * 100) : 0;
-        setProgress(percent, `Decoded source frame ${index}${frameCount ? ` of ${frameCount}` : ''}`);
+      if (index % 2 === 0) {
+        const percent = Math.max(0, Math.min(99, sampleTimestamp / duration * 100));
+        setProgress(percent, `Decoded source frame ${index}`);
         await new Promise(requestAnimationFrame);
       }
     }
-    debug('Frame processing complete', `decodedSourceFrames=${index}${frameCount ? `\nvideoPackets=${frameCount}` : ''}${stabilize ? `\naligned=${alignmentProcessor.aligned_count}\nunmatched=${alignmentProcessor.unmatched_count}` : ''}`);
+    debug('Frame processing complete', `decodedSourceFrames=${index}${stabilize ? `\naligned=${alignmentProcessor.aligned_count}\nunmatched=${alignmentProcessor.unmatched_count}` : ''}`);
     if (variants.some(v=>v.first)) throw new Error('Not enough non-empty video frames were decoded.');
     const outputVariants = includeColorProjection
       ? variants.flatMap(v => [v, { ...v, title: `${v.title} — COLOUR`, color: true }])
@@ -193,6 +192,9 @@ async function generateProjection() {
       const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;a.download=`projection-${v.step}-offset-${v.offset}${v.color?'-colour':''}.png`;a.click();});article.append(save);group.append(article);
       setProgress(99, `Built ${resultImages.querySelectorAll('article').length} of ${outputVariants.length} projection images…`);
     }
+    resultSummary.textContent = stabilize
+      ? `Full projection includes all ${index} decoded frames. The background warp was applied to ${alignmentProcessor.aligned_count} frames; the reference frame and ${alignmentProcessor.unmatched_count} unmatched frames were included without a warp.`
+      : `Full projection includes all ${index} decoded frames.`;
     resultPanel.hidden=false; previewPanel.hidden=true;
     setProgress(100, `Projections ready. Processed all ${index} decoded source frames${stabilize ? `; aligned ${alignmentProcessor.aligned_count}, left ${alignmentProcessor.unmatched_count} unwarped` : ''}.`);
   } catch (error) { console.error(error); debug('ERROR', `${error?.name || 'Error'}: ${error?.message || error}`); errorBox.textContent = `Processing stopped: ${error?.message || 'the video could not be decoded.'}`; errorBox.hidden = false; }
