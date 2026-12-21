@@ -21,7 +21,6 @@ class AlignedProjection:
         self.accumulators = {v["key"]: None for v in self.variants}
         self.aligned_count = 0
         self.unmatched_count = 0
-        self.crop_fraction = 0.03
 
     def process_frame(self, js_pixels, frame_index):
         pixels = np.asarray(js_pixels.to_py(), dtype=np.uint8).reshape((self.height, self.width, 4))
@@ -74,7 +73,8 @@ class AlignedProjection:
             else:
                 aligned = cv2.warpAffine(
                     bgr, matrix, (self.width, self.height),
-                    flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE,
+                    flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+                    borderValue=(255, 255, 255),
                 )
                 self.aligned_count += 1
                 outcome = "aligned"
@@ -91,33 +91,22 @@ class AlignedProjection:
                 np.minimum(current, aligned, out=current)
         return outcome
 
-    def _crop(self, image):
-        margin_x = int(round(self.width * self.crop_fraction))
-        margin_y = int(round(self.height * self.crop_fraction))
-        return image[margin_y : self.height - margin_y, margin_x : self.width - margin_x]
-
     def _rgba(self, image, color):
-        image = self._crop(image)
         if color:
             return cv2.cvtColor(image, cv2.COLOR_BGR2RGBA).ravel()
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         return cv2.cvtColor(gray, cv2.COLOR_GRAY2RGBA).ravel()
 
-    def get_result(self, key, color, crop_fraction):
-        self.crop_fraction = float(crop_fraction)
+    def get_result(self, key, color):
         image = self.accumulators[str(key)]
         if image is None:
             raise ValueError("No frames were accumulated for this projection.")
         return self._rgba(image, bool(color))
 
-    def get_preview(self, key, crop_fraction, max_width=480, max_height=320):
-        self.crop_fraction = float(crop_fraction)
+    def get_preview(self, key, width, height):
         image = self.accumulators[str(key)]
         if image is None:
             raise ValueError("No frames were accumulated for the preview.")
-        image = self._crop(image)
-        ratio = min(1.0, float(max_width) / image.shape[1], float(max_height) / image.shape[0])
-        if ratio < 1:
-            image = cv2.resize(image, None, fx=ratio, fy=ratio, interpolation=cv2.INTER_AREA)
+        image = cv2.resize(image, (int(width), int(height)), interpolation=cv2.INTER_AREA)
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         return cv2.cvtColor(gray, cv2.COLOR_GRAY2RGBA).ravel()

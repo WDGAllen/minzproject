@@ -17,9 +17,11 @@ The full projection is always created. By default it is a **minimum projection**
 
 ### Background alignment
 
-Turn on **Align the background with OpenCV** to register frames against the first frame before building projections. It uses downscaled ORB features and RANSAC with a partial affine transform, which handles small translation, rotation, and scale changes. Frames without a plausible match are included without a warp. A fixed crop removes the replicated border edges. Feature detection size trades speed for detail; **Ignore top third** can help when the sky contains moving clouds or birds and the lower landscape has useful texture. Alignment also works with the maximum projection, colour outputs, and frame-set projections.
+Turn on **Align the background with OpenCV** to register frames against the first frame before building projections. It uses downscaled ORB features and RANSAC with a partial affine transform, which handles small translation, rotation, and scale changes. Frames without a plausible match are included without a warp. Exposed areas from a warp are filled white, and output dimensions stay the same. Feature detection size trades speed for detail; **Ignore top third** can help when the sky contains moving clouds or birds and the lower landscape has useful texture. Alignment also works with the maximum projection, colour outputs, and frame-set projections.
 
-Python and OpenCV load through Pyodide from its CDN only when alignment is selected. The video remains on the device, but the first aligned run requires an internet connection to load those runtime files. The page build label at the top right is **N8Q2**.
+**Fast** analyzes each frame at 35% width and height, so it checks about one eighth as many pixels as the full frame. It is quickest, but may find too few reliable landscape features. **Balanced** at 50% is the recommended starting point. **Detailed** at 70% can help on soft or hazy landscapes, but takes longer; it does not increase output resolution. If birds or clouds are prominent in the sky, try **Ignore top third** so those features are excluded from matching.
+
+Python and OpenCV load through Pyodide from its CDN only when alignment is selected. The video remains on the device, but the first aligned run requires an internet connection to load those runtime files. The page build label at the top right is **P7D4**.
 
 ### Frame-set options
 

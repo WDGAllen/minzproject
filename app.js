@@ -118,7 +118,6 @@ async function generateProjection() {
     const useMaximum = document.querySelector('#projection-mode').checked;
     const includeColorProjection = document.querySelector('#color-projections').checked;
     const stabilize = stabilizationToggle.checked;
-    const cropFraction = Number(document.querySelector('#stabilization-crop').value);
     const modeName = useMaximum ? 'maximum' : 'minimum';
     const variants = [{ step: 1, offset: 0, title: 'FULL PROJECTION', label: '' }];
     if (document.querySelector('#every-2').checked) for (let offset=0; offset<2; offset++) variants.push({step:2,offset,title:'EVERY 2ND FRAME',label:String.fromCharCode(65+offset)});
@@ -137,11 +136,9 @@ async function generateProjection() {
     }
     const livePreview = document.querySelector('#live-preview').checked;
     let lastPreviewAt = 0;
-    const previewSourceWidth = stabilize ? width - 2 * Math.round(width * cropFraction) : width;
-    const previewSourceHeight = stabilize ? height - 2 * Math.round(height * cropFraction) : height;
-    const displayScale=Math.min(1,480/previewSourceWidth,320/previewSourceHeight);
+    const displayScale=Math.min(1,480/width,320/height);
     const previewCanvas = livePreview ? document.createElement('canvas') : null;
-    if (previewCanvas) { previewCanvas.width=Math.max(1,Math.round(previewSourceWidth*displayScale)); previewCanvas.height=Math.max(1,Math.round(previewSourceHeight*displayScale)); previewPanel.hidden=false; }
+    if (previewCanvas) { previewCanvas.width=Math.max(1,Math.round(width*displayScale)); previewCanvas.height=Math.max(1,Math.round(height*displayScale)); previewPanel.hidden=false; }
     debug('Frame plan', `decoder-driven presentation order\ncanvas=${frameCanvas.width}x${frameCanvas.height}\nalignment=${stabilize ? 'ORB + RANSAC to first frame' : 'off'}`);
     setProgress(0, `Preparing ${width} × ${height} image…`);
     video.playbackRate = 0.25;
@@ -179,8 +176,9 @@ async function generateProjection() {
       if (livePreview && !variants[0].first && now-lastPreviewAt>=10000) {
         const previewContext=previewCanvas.getContext('2d'); let image;
         if (stabilize) {
-          const previewPixels = alignmentProcessor.get_preview(variants[0].key, cropFraction, previewCanvas.width, previewCanvas.height);
-          image = new ImageData(new Uint8ClampedArray(previewPixels.toJs()), previewCanvas.width, previewCanvas.height);
+          const previewPixels = alignmentProcessor.get_preview(variants[0].key, previewCanvas.width, previewCanvas.height);
+          image = previewContext.createImageData(previewCanvas.width, previewCanvas.height);
+          image.data.set(previewPixels.toJs());
           previewPixels.destroy();
         } else {
           image=previewContext.createImageData(previewCanvas.width,previewCanvas.height); const minimum=variants[0].minimum;
@@ -208,12 +206,9 @@ async function generateProjection() {
       let outputWidth = width;
       let outputHeight = height;
       if (stabilize) {
-        const marginX = Math.round(width * cropFraction);
-        const marginY = Math.round(height * cropFraction);
-        outputWidth -= marginX * 2;
-        outputHeight -= marginY * 2;
-        const outputPixels = alignmentProcessor.get_result(v.key, Boolean(v.color), cropFraction);
-        output = new ImageData(new Uint8ClampedArray(outputPixels.toJs()), outputWidth, outputHeight);
+        const outputPixels = alignmentProcessor.get_result(v.key, Boolean(v.color));
+        output = context.createImageData(outputWidth, outputHeight);
+        output.data.set(outputPixels.toJs());
         outputPixels.destroy();
       } else {
         output=context.createImageData(width,height);
