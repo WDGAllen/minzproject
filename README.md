@@ -15,6 +15,12 @@ Keep the browser tab open and visible while processing. Browsers can throttle or
 
 The full projection is always created. By default it is a **minimum projection**, which keeps the darkest value seen at each pixel across the video and is useful for making moving bright objects leave dark trails. Turn on **Use maximum projection** to keep the brightest value instead. The app combines the RGB channels into grayscale after building each projection.
 
+### Background alignment
+
+Turn on **Align the background with OpenCV** to register frames against the first frame before building projections. It uses downscaled ORB features and RANSAC with a partial affine transform, which handles small translation, rotation, and scale changes. Frames without a plausible match are included without a warp. A fixed crop removes the replicated border edges. Feature detection size trades speed for detail; **Ignore top third** can help when the sky contains moving clouds or birds and the lower landscape has useful texture. Alignment also works with the maximum projection, colour outputs, and frame-set projections.
+
+Python and OpenCV load through Pyodide from its CDN only when alignment is selected. The video remains on the device, but the first aligned run requires an internet connection to load those runtime files. The page build label at the top right is **N8Q2**.
+
 ### Frame-set options
 
 Under **More projections**, select any combination of **Every 2nd frame** through **Every 10th frame**. Each selected interval creates that many offset projections, in addition to the full projection. For example, selecting **Every 2nd frame** makes two images: one from frames 1, 3, 5… and one from frames 2, 4, 6…. Selecting **Every 3rd frame** makes three complementary images. The images are labelled A, B, C, and so on. Selecting several intervals creates all of their images, so larger or more numerous frame sets take longer to process.
@@ -45,4 +51,4 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
 
 ## Notes
 
-The app uses the browser's video decoder and `requestVideoFrameCallback` to read frames in presentation order. It processes the video at quarter speed and reports the number of frames processed and any presentation gaps reported by the browser. Use a modern browser that supports `requestVideoFrameCallback`. Results depend on the frames the browser can decode and present; the app does not currently stabilize footage or create interval-based projections.
+The app uses the browser's video decoder and `requestVideoFrameCallback` to read frames in presentation order. It processes the video at quarter speed and reports the number of frames processed and any presentation gaps reported by the browser. Use a modern browser that supports `requestVideoFrameCallback`. Results depend on the frames the browser can decode and present.
