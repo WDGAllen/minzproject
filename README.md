@@ -21,7 +21,7 @@ Turn on **Align the background with OpenCV** to register frames against the firs
 
 **Fast** analyzes each frame at 35% width and height, so it checks about one eighth as many pixels as the full frame. It is quickest, but may find too few reliable landscape features. **Balanced** at 50% is the recommended starting point. **Detailed** at 70% can help on soft or hazy landscapes, but takes longer; it does not increase output resolution. If birds or clouds are prominent in the sky, try **Ignore top third** so those features are excluded from matching.
 
-Python and OpenCV load through Pyodide from its CDN only when alignment is selected. The video remains on the device, but the first aligned run requires an internet connection to load those runtime files. The page build label at the top right is **P7D4**.
+The app now reads each decoded video sample sequentially in presentation order instead of relying on frames sent to the screen compositor. This keeps the set of frames the same between Fast, Balanced, and Detailed alignment runs. It uses Mediabunny and WebCodecs for frame decoding; codecs still need to be supported by the browser. Python and OpenCV load through Pyodide only when alignment is selected. The video remains on the device, but the first run requires an internet connection for these runtime files. The page build label at the top right is **Q6F8**.
 
 ### Frame-set options
 
@@ -53,4 +53,4 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
 
 ## Notes
 
-The app uses the browser's video decoder and `requestVideoFrameCallback` to read frames in presentation order. It processes the video at quarter speed and reports the number of frames processed and any presentation gaps reported by the browser. Use a modern browser that supports `requestVideoFrameCallback`. Results depend on the frames the browser can decode and present.
+The app reports the number of decoded source frames included in the projection. A browser that cannot decode the video's codec will show an error instead of silently falling back to compositor-based sampling.

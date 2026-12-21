@@ -1,7 +1,6 @@
 const fileInput = document.querySelector('#video-file');
 const fileName = document.querySelector('#file-name');
 const generateButton = document.querySelector('#generate');
-const video = document.querySelector('#video');
 const frameCanvas = document.querySelector('#frame-canvas');
 const progressPanel = document.querySelector('#progress-panel');
 const progressBar = document.querySelector('#progress-bar');
@@ -22,6 +21,15 @@ let selectedFile = null;
 let outputUrls = [];
 let previewUrl = null;
 let alignmentRuntimePromise = null;
+let mediaRuntimePromise = null;
+
+function loadMediaRuntime() {
+  if (!mediaRuntimePromise) {
+    mediaRuntimePromise = import('https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.mjs')
+      .catch(error => { mediaRuntimePromise = null; throw error; });
+  }
+  return mediaRuntimePromise;
+}
 
 stabilizationToggle.addEventListener('change', () => {
   stabilizationOptions.hidden = !stabilizationToggle.checked;
@@ -64,55 +72,30 @@ function setProgress(value, detail) {
   progressDetail.textContent = detail;
 }
 
-function waitForEvent(target, event, timeout = 30000) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { cleanup(); reject(new Error('Video decoding timed out.')); }, timeout);
-    const cleanup = () => { clearTimeout(timer); target.removeEventListener(event, onEvent); target.removeEventListener('error', onError); };
-    const onEvent = () => { cleanup(); resolve(); };
-    const onError = () => { cleanup(); reject(new Error('The video could not be decoded.')); };
-    target.addEventListener(event, onEvent, { once: true }); target.addEventListener('error', onError, { once: true });
-  });
-}
-
-function nextPresentedFrame() {
-  return new Promise((resolve, reject) => {
-    if (!video.requestVideoFrameCallback) {
-      reject(new Error('This browser does not support accurate frame-by-frame video processing.'));
-      return;
-    }
-    let callbackId;
-    if (video.ended) {
-      resolve(null);
-      return;
-    }
-    const cleanup = () => video.removeEventListener('ended', onEnded);
-    const onEnded = () => {
-      cleanup();
-      if (callbackId !== undefined) video.cancelVideoFrameCallback?.(callbackId);
-      resolve(null);
-    };
-    video.addEventListener('ended', onEnded, { once: true });
-    callbackId = video.requestVideoFrameCallback((now, metadata) => {
-      cleanup();
-      resolve(metadata);
-    });
-  });
-}
-
 async function generateProjection() {
   if (!selectedFile) return;
   errorBox.hidden = true; resultPanel.hidden = true; previewPanel.hidden = true; progressPanel.hidden = false; generateButton.disabled = true; fileInput.disabled = true;
   outputUrls.forEach(URL.revokeObjectURL); outputUrls = []; resultImages.replaceChildren();
   if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = null;
-  const objectUrl = URL.createObjectURL(selectedFile);
   let alignmentProcessor = null;
   let alignmentClass = null;
+  let decodingInput = null;
   try {
-    video.src = objectUrl; video.load(); await waitForEvent(video, 'loadedmetadata');
-    const width = video.videoWidth; const height = video.videoHeight;
-    if (!width || !height || !Number.isFinite(video.duration)) throw new Error('This video has no usable picture data.');
+    setProgress(0, 'Opening video decoder…');
+    const { Input, BlobSource, ALL_FORMATS, VideoSampleSink } = await loadMediaRuntime();
+    decodingInput = new Input({ formats: ALL_FORMATS, source: new BlobSource(selectedFile) });
+    const videoTrack = await decodingInput.getPrimaryVideoTrack();
+    if (!videoTrack) throw new Error('This file has no video track.');
+    if (!await videoTrack.canDecode()) throw new Error('This browser cannot decode this video format with the frame-accurate decoder.');
+    const width = await videoTrack.getDisplayWidth();
+    const height = await videoTrack.getDisplayHeight();
+    const duration = await videoTrack.computeDuration();
+    if (!width || !height || !Number.isFinite(duration) || duration <= 0) throw new Error('This video has no usable picture data.');
+    const packetStats = await videoTrack.computePacketStats();
+    const frameCount = packetStats.packetCount;
+    const sink = new VideoSampleSink(videoTrack);
     debugLog.textContent = '';
-    debug('Metadata loaded', `file=${selectedFile.name}\nvideo=${width}x${height}\nduration=${video.duration.toFixed(3)} s\nreadyState=${video.readyState}\nnetworkState=${video.networkState}`);
+    debug('Metadata loaded', `file=${selectedFile.name}\nvideo=${width}x${height}\nduration=${duration.toFixed(3)} s\ndecodedVideoPackets=${frameCount}`);
     frameCanvas.width = width; frameCanvas.height = height;
     const context = frameCanvas.getContext('2d', { willReadFrequently: true });
     const useMaximum = document.querySelector('#projection-mode').checked;
@@ -139,38 +122,23 @@ async function generateProjection() {
     const displayScale=Math.min(1,480/width,320/height);
     const previewCanvas = livePreview ? document.createElement('canvas') : null;
     if (previewCanvas) { previewCanvas.width=Math.max(1,Math.round(width*displayScale)); previewCanvas.height=Math.max(1,Math.round(height*displayScale)); previewPanel.hidden=false; }
-    debug('Frame plan', `decoder-driven presentation order\ncanvas=${frameCanvas.width}x${frameCanvas.height}\nalignment=${stabilize ? 'ORB + RANSAC to first frame' : 'off'}`);
+    debug('Frame plan', `sequential decoded samples in presentation order\ncanvas=${frameCanvas.width}x${frameCanvas.height}\nalignment=${stabilize ? 'ORB + RANSAC to first frame' : 'off'}`);
     setProgress(0, `Preparing ${width} × ${height} image…`);
-    video.playbackRate = 0.25;
     let index = 0;
-    let previousPresentedFrames = null;
-    let observedPresentationGaps = 0;
-    let nextFrame = nextPresentedFrame();
-    await video.play();
-    while (true) {
-      const metadata = await nextFrame;
-      if (!metadata) break;
-      // Pause as soon as a frame is presented, then arm the next callback
-      // before resuming so no frame can slip through between iterations.
-      video.pause();
-      if (previousPresentedFrames !== null && metadata.presentedFrames > previousPresentedFrames + 1) {
-        observedPresentationGaps += metadata.presentedFrames - previousPresentedFrames - 1;
-      }
-      previousPresentedFrames = metadata.presentedFrames;
-      context.drawImage(video, 0, 0, width, height);
-      const source = context.getImageData(0, 0, width, height).data;
-      let sourceMax = Math.max(source[0], source[1], source[2]);
-      if (index < 3) {
-        let nonBlack = 0;
-        for (let p = 0; p < source.length; p += 4) if (source[p] || source[p + 1] || source[p + 2]) nonBlack += 1;
-        debug(`Decoded frame ${index + 1}`, `time=${video.currentTime.toFixed(3)}\nreadyState=${video.readyState}\npixel[0]=rgb(${source[0]},${source[1]},${source[2]})\nnonBlackPixels=${nonBlack}/${width * height}\nsourceMax=${sourceMax}`);
-      }
-      if (stabilize) {
-        const outcome = alignmentProcessor.process_frame(source, index);
-        if (index < 3) debug('Alignment estimate', `frame=${index + 1}\nresult=${outcome}`);
-        variants.forEach(v => { if (index >= v.offset && (index-v.offset)%v.step===0) v.first=false; });
-      } else {
-        for (const v of variants) if (index >= v.offset && (index-v.offset)%v.step===0) { const minimum=v.minimum; if(v.first){for(let p=0,q=0;q<minimum.length;p+=4,q+=3){minimum[q]=source[p];minimum[q+1]=source[p+1];minimum[q+2]=source[p+2];}v.first=false;} else {for(let p=0,q=0;q<minimum.length;p+=4,q+=3){minimum[q]=useMaximum?Math.max(minimum[q],source[p]):Math.min(minimum[q],source[p]);minimum[q+1]=useMaximum?Math.max(minimum[q+1],source[p+1]):Math.min(minimum[q+1],source[p+1]);minimum[q+2]=useMaximum?Math.max(minimum[q+2],source[p+2]):Math.min(minimum[q+2],source[p+2]);}} }
+    for await (const sample of sink.samples()) {
+      const sampleTimestamp = sample.timestamp;
+      try {
+        sample.draw(context, 0, 0, width, height);
+        const source = context.getImageData(0, 0, width, height).data;
+        if (stabilize) {
+          const outcome = alignmentProcessor.process_frame(source, index);
+          if (index < 3) debug('Alignment estimate', `frame=${index + 1}\nresult=${outcome}`);
+          variants.forEach(v => { if (index >= v.offset && (index-v.offset)%v.step===0) v.first=false; });
+        } else {
+          for (const v of variants) if (index >= v.offset && (index-v.offset)%v.step===0) { const minimum=v.minimum; if(v.first){for(let p=0,q=0;q<minimum.length;p+=4,q+=3){minimum[q]=source[p];minimum[q+1]=source[p+1];minimum[q+2]=source[p+2];}v.first=false;} else {for(let p=0,q=0;q<minimum.length;p+=4,q+=3){minimum[q]=useMaximum?Math.max(minimum[q],source[p]):Math.min(minimum[q],source[p]);minimum[q+1]=useMaximum?Math.max(minimum[q+1],source[p+1]):Math.min(minimum[q+1],source[p+1]);minimum[q+2]=useMaximum?Math.max(minimum[q+2],source[p+2]):Math.min(minimum[q+2],source[p+2]);}} }
+        }
+      } finally {
+        sample.close();
       }
       const now=performance.now();
       if (livePreview && !variants[0].first && now-lastPreviewAt>=10000) {
@@ -185,17 +153,18 @@ async function generateProjection() {
           for(let y=0;y<previewCanvas.height;y++)for(let x=0;x<previewCanvas.width;x++){const source=(Math.floor(y/displayScale)*width+Math.floor(x/displayScale))*3;const p=(y*previewCanvas.width+x)*4;const gray=Math.floor(.299*minimum[source]+.587*minimum[source+1]+.114*minimum[source+2]);image.data[p]=image.data[p+1]=image.data[p+2]=gray;image.data[p+3]=255;}
         }
         previewContext.putImageData(image,0,0);
-        previewFrame.textContent=`Frame ${index+1} at ${metadata.mediaTime.toFixed(2)} s`;
+        previewFrame.textContent=`Decoded frame ${index+1} at ${sampleTimestamp.toFixed(2)} s`;
         previewCanvas.toBlob(blob=>{if(blob){if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(blob);previewImage.src=previewUrl;}},'image/jpeg',0.82);
         lastPreviewAt=now;
       }
       index += 1;
-      if (index % 2 === 0) setProgress(Math.min(99, video.currentTime / video.duration * 100), `Reading decoded frame ${index} at ${video.currentTime.toFixed(2)} s`);
-      nextFrame = nextPresentedFrame();
-      await video.play();
+      if (index % 2 === 0 || index === frameCount) {
+        const percent = frameCount > 0 ? Math.min(99, index / frameCount * 100) : 0;
+        setProgress(percent, `Decoded source frame ${index}${frameCount ? ` of ${frameCount}` : ''}`);
+        await new Promise(requestAnimationFrame);
+      }
     }
-    video.pause();
-    debug('Frame processing complete', `processedFrames=${index}\npresentationGapsReported=${observedPresentationGaps}${stabilize ? `\naligned=${alignmentProcessor.aligned_count}\nunmatched=${alignmentProcessor.unmatched_count}` : ''}`);
+    debug('Frame processing complete', `decodedSourceFrames=${index}${frameCount ? `\nvideoPackets=${frameCount}` : ''}${stabilize ? `\naligned=${alignmentProcessor.aligned_count}\nunmatched=${alignmentProcessor.unmatched_count}` : ''}`);
     if (variants.some(v=>v.first)) throw new Error('Not enough non-empty video frames were decoded.');
     const outputVariants = includeColorProjection
       ? variants.flatMap(v => [v, { ...v, title: `${v.title} — COLOUR`, color: true }])
@@ -225,9 +194,9 @@ async function generateProjection() {
       setProgress(99, `Built ${resultImages.querySelectorAll('article').length} of ${outputVariants.length} projection images…`);
     }
     resultPanel.hidden=false; previewPanel.hidden=true;
-    setProgress(100, `Projections ready. Processed ${index} frames; browser-reported presentation gaps: ${observedPresentationGaps}${stabilize ? `; aligned ${alignmentProcessor.aligned_count}, left ${alignmentProcessor.unmatched_count} unwarped` : ''}.`);
+    setProgress(100, `Projections ready. Processed all ${index} decoded source frames${stabilize ? `; aligned ${alignmentProcessor.aligned_count}, left ${alignmentProcessor.unmatched_count} unwarped` : ''}.`);
   } catch (error) { console.error(error); debug('ERROR', `${error?.name || 'Error'}: ${error?.message || error}`); errorBox.textContent = `Processing stopped: ${error?.message || 'the video could not be decoded.'}`; errorBox.hidden = false; }
-  finally { alignmentProcessor?.destroy(); progressPanel.hidden=true; generateButton.disabled = !selectedFile; fileInput.disabled = false; video.removeAttribute('src'); video.load(); }
+  finally { alignmentProcessor?.destroy(); await decodingInput?.dispose?.(); progressPanel.hidden=true; generateButton.disabled = !selectedFile; fileInput.disabled = false; }
 }
 
 generateButton.addEventListener('click', generateProjection);
