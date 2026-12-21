@@ -7,13 +7,16 @@ import numpy as np
 
 
 class AlignedProjection:
-    def __init__(self, width, height, detect_scale, variants_json, use_maximum, mask_sky):
+    def __init__(self, width, height, detect_scale, variants_json, use_maximum, mask_sky, transform_model):
         self.width = int(width)
         self.height = int(height)
         self.scale = float(detect_scale)
         self.use_maximum = bool(use_maximum)
         self.variants = json.loads(variants_json)
         self.mask_sky = bool(mask_sky)
+        self.transform_model = str(transform_model)
+        if self.transform_model not in {"rigid", "similarity"}:
+            raise ValueError("Unknown alignment transform model.")
         self.orb = cv2.ORB_create(nfeatures=900, scaleFactor=1.2, nlevels=8)
         self.matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
         self.reference_kp = None
@@ -21,6 +24,22 @@ class AlignedProjection:
         self.accumulators = {v["key"]: None for v in self.variants}
         self.aligned_count = 0
         self.unmatched_count = 0
+
+    @staticmethod
+    def _estimate_rigid_transform(src, dst):
+        """Fit rotation and translation only to RANSAC inlier point pairs."""
+        if len(src) < 3:
+            return None
+        src_center = np.mean(src, axis=0)
+        dst_center = np.mean(dst, axis=0)
+        covariance = (src - src_center).T @ (dst - dst_center)
+        u, _, vt = np.linalg.svd(covariance)
+        rotation = vt.T @ u.T
+        if np.linalg.det(rotation) < 0:
+            vt[-1, :] *= -1
+            rotation = vt.T @ u.T
+        translation = dst_center - rotation @ src_center
+        return np.column_stack((rotation, translation))
 
     def process_frame(self, js_pixels, frame_index):
         pixels = np.asarray(js_pixels.to_py(), dtype=np.uint8).reshape((self.height, self.width, 4))
@@ -47,7 +66,7 @@ class AlignedProjection:
                     inv_scale = 1.0 / self.scale
                     src = np.float32([keypoints[m.queryIdx].pt for m in matches]) * inv_scale
                     dst = np.float32([self.reference_kp[m.trainIdx].pt for m in matches]) * inv_scale
-                    matrix, inliers = cv2.estimateAffinePartial2D(
+                    similarity_matrix, inliers = cv2.estimateAffinePartial2D(
                         src,
                         dst,
                         method=cv2.RANSAC,
@@ -57,12 +76,25 @@ class AlignedProjection:
                         refineIters=10,
                     )
                     inlier_count = int(inliers.sum()) if inliers is not None else 0
-                    if matrix is not None:
-                        scale = float(np.hypot(matrix[0, 0], matrix[1, 0]))
-                        angle = float(np.degrees(np.arctan2(matrix[1, 0], matrix[0, 0])))
+                    matrix = similarity_matrix
+                    if similarity_matrix is not None:
+                        scale = float(np.hypot(similarity_matrix[0, 0], similarity_matrix[1, 0]))
+                        angle = float(np.degrees(np.arctan2(similarity_matrix[1, 0], similarity_matrix[0, 0])))
                         good = inlier_count >= 6 and inlier_count / len(matches) >= 0.2
-                        good = good and abs(matrix[0, 2]) <= self.width * 0.08 and abs(matrix[1, 2]) <= self.height * 0.08
+                        good = good and abs(similarity_matrix[0, 2]) <= self.width * 0.08 and abs(similarity_matrix[1, 2]) <= self.height * 0.08
                         good = good and 0.92 <= scale <= 1.08 and abs(angle) <= 8
+                        if good and self.transform_model == "rigid":
+                            inlier_mask = inliers.ravel().astype(bool) if inliers is not None else np.zeros(len(src), dtype=bool)
+                            rigid_matrix = self._estimate_rigid_transform(src[inlier_mask], dst[inlier_mask])
+                            if rigid_matrix is None:
+                                good = False
+                            else:
+                                rigid_src = src[inlier_mask]
+                                rigid_dst = dst[inlier_mask]
+                                residuals = np.linalg.norm(rigid_src @ rigid_matrix[:, :2].T + rigid_matrix[:, 2] - rigid_dst, axis=1)
+                                good = float(np.median(residuals)) <= 4.5
+                                if good:
+                                    matrix = rigid_matrix
                         if not good:
                             matrix = None
             if matrix is None:

@@ -100,6 +100,7 @@ async function generateProjection() {
     const useMaximum = document.querySelector('#projection-mode').checked;
     const includeColorProjection = document.querySelector('#color-projections').checked;
     const stabilize = stabilizationToggle.checked;
+    const transformModel = document.querySelector('#transform-model').value;
     const modeName = useMaximum ? 'maximum' : 'minimum';
     const variants = [{ step: 1, offset: 0, title: 'FULL PROJECTION', label: '' }];
     if (document.querySelector('#every-2').checked) for (let offset=0; offset<2; offset++) variants.push({step:2,offset,title:'EVERY 2ND FRAME',label:String.fromCharCode(65+offset)});
@@ -114,7 +115,7 @@ async function generateProjection() {
       const runtime = await loadAlignmentRuntime();
       alignmentClass = runtime.processorClass;
       const variantConfig = variants.map(v => ({ key: v.key, step: v.step, offset: v.offset }));
-      alignmentProcessor = alignmentClass(width, height, Number(document.querySelector('#detect-scale').value), JSON.stringify(variantConfig), useMaximum, document.querySelector('#mask-sky').checked);
+      alignmentProcessor = alignmentClass(width, height, Number(document.querySelector('#detect-scale').value), JSON.stringify(variantConfig), useMaximum, document.querySelector('#mask-sky').checked, transformModel);
     }
     const livePreview = document.querySelector('#live-preview').checked;
     let lastPreviewAt = 0;
@@ -192,8 +193,9 @@ async function generateProjection() {
       const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;a.download=`projection-${v.step}-offset-${v.offset}${v.color?'-colour':''}.png`;a.click();});article.append(save);group.append(article);
       setProgress(99, `Built ${resultImages.querySelectorAll('article').length} of ${outputVariants.length} projection images…`);
     }
+    const transformLabel = transformModel === 'rigid' ? 'Rigid transform' : 'Uniform-scale transform';
     resultSummary.textContent = stabilize
-      ? `Full projection includes all ${index} decoded frames. The background warp was applied to ${alignmentProcessor.aligned_count} frames; the reference frame and ${alignmentProcessor.unmatched_count} unmatched frames were included without a warp.`
+      ? `Full projection includes all ${index} decoded frames. ${transformLabel} was applied to ${alignmentProcessor.aligned_count} frames; the reference frame and ${alignmentProcessor.unmatched_count} unmatched frames were included without a warp.`
       : `Full projection includes all ${index} decoded frames.`;
     resultPanel.hidden=false; previewPanel.hidden=true;
     setProgress(100, `Projections ready. Processed all ${index} decoded source frames${stabilize ? `; aligned ${alignmentProcessor.aligned_count}, left ${alignmentProcessor.unmatched_count} unwarped` : ''}.`);

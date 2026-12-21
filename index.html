@@ -16,7 +16,7 @@
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">T3N7</span>
+      <span class="build-id" aria-label="Build version">H8J2</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device. Keep this tab open and visible during projection generation.</p>
@@ -43,6 +43,9 @@
             <label for="detect-scale">Feature detection</label>
             <select id="detect-scale"><option value="0.35">Fast · 35%</option><option value="0.5" selected>Balanced · 50%</option><option value="0.7">Detailed · 70%</option></select>
             <p class="options-note">Fast is quickest and can miss subtle features. Balanced is a good default. Detailed can help with soft or hazy landscapes, but takes longer; it does not change output resolution.</p>
+            <label for="transform-model">Transform model</label>
+            <select id="transform-model"><option value="rigid" selected>Rigid · translation + rotation</option><option value="similarity">Uniform scale · translation + rotation + scale</option></select>
+            <p class="options-note">Rigid is the default and keeps frame scale fixed. Uniform scale can compensate for slight zoom. Both models resample pixels to align frames.</p>
             <label><input id="mask-sky" type="checkbox" /> Ignore top third for feature matching <span>useful for sky-heavy clips</span></label>
             <p class="options-note">Exposed borders are filled white; output dimensions are preserved. Python/OpenCV loads from the Pyodide CDN when selected. Your video stays on this device.</p>
           </div>
@@ -99,6 +102,6 @@
       <canvas id="frame-canvas" hidden></canvas>
     </main>
     <script src="https://cdn.jsdelivr.net/pyodide/v0.28.1/full/pyodide.js"></script>
-    <script src="app.js?v=T3N7"></script>
+    <script src="app.js?v=H8J2"></script>
   </body>
 </html>
