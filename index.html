@@ -12,11 +12,11 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
     </script>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=R7K3" />
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">H8J2</span>
+      <span class="build-id" aria-label="Build version">R7K3</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device. Keep this tab open and visible during projection generation.</p>
@@ -61,6 +61,43 @@
         </fieldset>
       </section>
 
+      <section class="card beta-card" aria-labelledby="beta-heading">
+        <p class="eyebrow">Beta</p>
+        <h2 id="beta-heading">Optional tools</h2>
+
+        <div class="beta-feature">
+          <label><input id="use-custom-match-area" type="checkbox" disabled /> Custom matching area</label>
+          <p class="options-note">When alignment is on, choose a textured landscape area for feature matching. Larger areas usually work best; Ignore top third can mask sky inside the rectangle.</p>
+          <div id="custom-match-controls" hidden>
+            <button id="open-match-area-picker" class="secondary beta-button" type="button" disabled>Choose area on first frame</button>
+            <p id="match-area-status" class="options-note" role="status">Choose a video first.</p>
+            <div id="match-area-picker" hidden>
+              <p class="options-note">Drag a rectangle over the landscape. Drag again to adjust it.</p>
+              <canvas id="match-area-canvas" aria-label="First video frame; drag to select the landscape area used for feature matching"></canvas>
+              <div class="beta-actions">
+                <button id="clear-match-area" class="secondary beta-button" type="button">Clear area</button>
+                <button id="close-match-area-picker" class="secondary beta-button" type="button">Done</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="beta-feature">
+          <label><input id="limit-time-range" type="checkbox" /> Start and end time</label>
+          <p class="options-note">Project only a selected part of the video. Times are seconds from the first frame.</p>
+          <div id="time-range-controls" class="beta-time-fields" hidden>
+            <label for="range-start">Start (seconds)<input id="range-start" type="number" min="0" step="0.1" value="0" /></label>
+            <label for="range-end">End (seconds)<input id="range-end" type="number" min="0" step="0.1" placeholder="End of video" /></label>
+            <p class="options-note">Leave End blank to use the end of the video. Start is included; End is exclusive. Every decoded frame in that interval is used.</p>
+          </div>
+        </div>
+
+        <div class="beta-feature">
+          <label><input id="show-timing-report" type="checkbox" /> Frame timing report</label>
+          <p class="options-note">Report decoded sample count, duplicate timestamps, and unusually long timestamp intervals.</p>
+        </div>
+      </section>
+
       <section class="card usage-card" aria-labelledby="usage-heading">
         <h2 id="usage-heading">How to use the projections</h2>
         <ol>
@@ -83,6 +120,7 @@
       <section id="result-panel" class="card result-card" hidden aria-labelledby="result-heading">
         <div class="result-heading"><div><p class="eyebrow">Finished</p><h2 id="result-heading">Your projection</h2></div><span id="result-size"></span></div>
         <p id="result-summary" class="result-summary" role="status"></p>
+        <p id="timing-report" class="timing-report" role="status" hidden></p>
         <div id="result-images"></div>
       </section>
 
@@ -102,6 +140,6 @@
       <canvas id="frame-canvas" hidden></canvas>
     </main>
     <script src="https://cdn.jsdelivr.net/pyodide/v0.28.1/full/pyodide.js"></script>
-    <script src="app.js?v=H8J2"></script>
+    <script src="app.js?v=R7K3"></script>
   </body>
 </html>

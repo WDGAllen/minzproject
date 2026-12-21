@@ -7,7 +7,7 @@ import numpy as np
 
 
 class AlignedProjection:
-    def __init__(self, width, height, detect_scale, variants_json, use_maximum, mask_sky, transform_model):
+    def __init__(self, width, height, detect_scale, variants_json, use_maximum, mask_sky, transform_model, match_region_json):
         self.width = int(width)
         self.height = int(height)
         self.scale = float(detect_scale)
@@ -17,6 +17,7 @@ class AlignedProjection:
         self.transform_model = str(transform_model)
         if self.transform_model not in {"rigid", "similarity"}:
             raise ValueError("Unknown alignment transform model.")
+        self.match_region = json.loads(str(match_region_json))
         self.orb = cv2.ORB_create(nfeatures=900, scaleFactor=1.2, nlevels=8)
         self.matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
         self.reference_kp = None
@@ -47,8 +48,17 @@ class AlignedProjection:
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
         small = cv2.resize(gray, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
         mask = None
+        if self.match_region is not None:
+            small_height, small_width = small.shape
+            left = max(0, min(small_width, int(round(float(self.match_region["left"]) * small_width))))
+            top = max(0, min(small_height, int(round(float(self.match_region["top"]) * small_height))))
+            right = max(left, min(small_width, int(round((float(self.match_region["left"]) + float(self.match_region["width"])) * small_width))))
+            bottom = max(top, min(small_height, int(round((float(self.match_region["top"]) + float(self.match_region["height"])) * small_height))))
+            mask = np.zeros(small.shape, dtype=np.uint8)
+            mask[top:bottom, left:right] = 255
         if self.mask_sky:
-            mask = np.full(small.shape, 255, dtype=np.uint8)
+            if mask is None:
+                mask = np.full(small.shape, 255, dtype=np.uint8)
             mask[: int(small.shape[0] * 0.33), :] = 0
         keypoints, descriptors = self.orb.detectAndCompute(small, mask)
 

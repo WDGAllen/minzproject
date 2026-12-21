@@ -21,7 +21,15 @@ Turn on **Align the background with OpenCV** to register frames against the firs
 
 **Fast** analyzes each frame at 35% width and height, so it checks about one eighth as many pixels as the full frame. It is quickest, but may find too few reliable landscape features. **Balanced** at 50% is the recommended starting point. **Detailed** at 70% can help on soft or hazy landscapes, but takes longer; it does not increase output resolution. If birds or clouds are prominent in the sky, try **Ignore top third** so those features are excluded from matching.
 
-The app now reads each decoded video sample sequentially in presentation order instead of relying on frames sent to the screen compositor. This keeps the set of frames the same between Fast, Balanced, and Detailed alignment runs. The completed result reports the exact number of decoded frames included, and for aligned projections it reports the chosen transform model and how many frames were warped or included without a warp. It uses Mediabunny and WebCodecs for frame decoding; codecs still need to be supported by the browser. Python and OpenCV load through Pyodide only when alignment is selected. The video remains on the device, but the first run requires an internet connection for these runtime files. The page build label at the top right is **H8J2**.
+### Beta tools
+
+These optional tools appear in the **Beta** section below the regular projection options. They are off by default.
+
+- **Custom matching area** is available when background alignment is enabled. Open the first frame and drag a rectangle over the landscape. ORB feature matching is restricted to that rectangle. **Ignore top third** can also be enabled; it masks sky features from within the selected rectangle.
+- **Start and end time** projects only the selected interval, using seconds from the first video frame. The start is included and the end is exclusive. Leave End blank to run to the video end. Every decoded frame in the interval is included.
+- **Frame timing report** adds the decoded frame count, duplicate timestamps, timestamp regressions, and intervals longer than 1.5 times the preceding frame duration. A flagged interval may be normal in variable-frame-rate footage, so it does not by itself prove that a frame is missing.
+
+The app reads decoded video samples sequentially in presentation order instead of relying on frames sent to the screen compositor. This keeps the sample set the same between Fast, Balanced, and Detailed alignment runs. The completed result reports the exact number of decoded frames included, and for aligned projections it reports the chosen transform model and how many frames were warped or included without a warp. It uses Mediabunny and WebCodecs for frame decoding; codecs still need to be supported by the browser. Python and OpenCV load through Pyodide only when alignment is selected. The video remains on the device, but the first run requires an internet connection for these runtime files. The page build label at the top right is **R7K3**.
 
 ### Frame-set options
 
