@@ -7,11 +7,11 @@ import numpy as np
 
 
 class AlignedProjection:
-    def __init__(self, width, height, detect_scale, variants_json, use_maximum, mask_sky, transform_model, match_region_json):
+    def __init__(self, width, height, detect_scale, variants_json, create_maximum, mask_sky, transform_model, match_region_json):
         self.width = int(width)
         self.height = int(height)
         self.scale = float(detect_scale)
-        self.use_maximum = bool(use_maximum)
+        self.create_maximum = bool(create_maximum)
         self.variants = json.loads(variants_json)
         self.mask_sky = bool(mask_sky)
         self.transform_model = str(transform_model)
@@ -22,7 +22,7 @@ class AlignedProjection:
         self.matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
         self.reference_kp = None
         self.reference_desc = None
-        self.accumulators = {v["key"]: None for v in self.variants}
+        self.accumulators = {v["key"]: {"minimum": None, "maximum": None} for v in self.variants}
         self.aligned_count = 0
         self.unmatched_count = 0
 
@@ -50,12 +50,19 @@ class AlignedProjection:
         mask = None
         if self.match_region is not None:
             small_height, small_width = small.shape
-            left = max(0, min(small_width, int(round(float(self.match_region["left"]) * small_width))))
-            top = max(0, min(small_height, int(round(float(self.match_region["top"]) * small_height))))
-            right = max(left, min(small_width, int(round((float(self.match_region["left"]) + float(self.match_region["width"])) * small_width))))
-            bottom = max(top, min(small_height, int(round((float(self.match_region["top"]) + float(self.match_region["height"])) * small_height))))
             mask = np.zeros(small.shape, dtype=np.uint8)
-            mask[top:bottom, left:right] = 255
+            polygon = np.array(
+                [
+                    [
+                        max(0, min(small_width - 1, int(round(float(point["x"]) * small_width)))),
+                        max(0, min(small_height - 1, int(round(float(point["y"]) * small_height)))),
+                    ]
+                    for point in self.match_region
+                ],
+                dtype=np.int32,
+            )
+            if len(polygon) >= 3:
+                cv2.fillPoly(mask, [polygon], 255)
         if self.mask_sky:
             if mask is None:
                 mask = np.full(small.shape, 255, dtype=np.uint8)
@@ -125,12 +132,14 @@ class AlignedProjection:
             if int(frame_index) < variant["offset"] or (int(frame_index) - variant["offset"]) % variant["step"]:
                 continue
             current = self.accumulators[variant["key"]]
-            if current is None:
-                self.accumulators[variant["key"]] = aligned.copy()
-            elif self.use_maximum:
-                np.maximum(current, aligned, out=current)
+            if current["minimum"] is None:
+                current["minimum"] = aligned.copy()
+                if self.create_maximum:
+                    current["maximum"] = aligned.copy()
             else:
-                np.minimum(current, aligned, out=current)
+                np.minimum(current["minimum"], aligned, out=current["minimum"])
+                if self.create_maximum:
+                    np.maximum(current["maximum"], aligned, out=current["maximum"])
         return outcome
 
     def _rgba(self, image, color):
@@ -139,14 +148,14 @@ class AlignedProjection:
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         return cv2.cvtColor(gray, cv2.COLOR_GRAY2RGBA).ravel()
 
-    def get_result(self, key, color):
-        image = self.accumulators[str(key)]
+    def get_result(self, key, color, projection_kind):
+        image = self.accumulators[str(key)][str(projection_kind)]
         if image is None:
             raise ValueError("No frames were accumulated for this projection.")
         return self._rgba(image, bool(color))
 
     def get_preview(self, key, width, height):
-        image = self.accumulators[str(key)]
+        image = self.accumulators[str(key)]["minimum"]
         if image is None:
             raise ValueError("No frames were accumulated for the preview.")
         image = cv2.resize(image, (int(width), int(height)), interpolation=cv2.INTER_AREA)

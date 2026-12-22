@@ -12,11 +12,11 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
     </script>
-    <link rel="stylesheet" href="styles.css?v=R7K3" />
+    <link rel="stylesheet" href="styles.css?v=N8L4" />
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">R7K3</span>
+      <span class="build-id" aria-label="Build version">N8L4</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device. Keep this tab open and visible during projection generation.</p>
@@ -35,7 +35,7 @@
         <fieldset class="output-options">
           <legend>More projections</legend>
           <p class="options-note">Extra projections take longer to create.</p>
-          <label><input id="projection-mode" type="checkbox" /> Use maximum projection <span>default: minimum</span></label>
+          <label><input id="both-projections" type="checkbox" /> Create both minimum and maximum projections <span>keeps minimum too</span></label>
           <label><input id="live-preview" type="checkbox" checked /> Show live full projection <span>updates during processing</span></label>
           <label><input id="color-projections" type="checkbox" /> Also save colour projections <span>adds a colour alternative for every image</span></label>
           <label><input id="stabilize" type="checkbox" /> Align the background with OpenCV <span>reduces camera shake</span></label>
@@ -67,15 +67,15 @@
 
         <div class="beta-feature">
           <label><input id="use-custom-match-area" type="checkbox" disabled /> Custom matching area</label>
-          <p class="options-note">When alignment is on, choose a textured landscape area for feature matching. Larger areas usually work best; Ignore top third can mask sky inside the rectangle.</p>
+          <p class="options-note">When alignment is on, draw a lasso around a textured landscape area for feature matching. Larger areas usually work best; Ignore top third can mask sky inside the lasso.</p>
           <div id="custom-match-controls" hidden>
-            <button id="open-match-area-picker" class="secondary beta-button" type="button" disabled>Choose area on first frame</button>
+            <button id="open-match-area-picker" class="secondary beta-button" type="button" disabled>Draw matching area on first frame</button>
             <p id="match-area-status" class="options-note" role="status">Choose a video first.</p>
             <div id="match-area-picker" hidden>
-              <p class="options-note">Drag a rectangle over the landscape. Drag again to adjust it.</p>
-              <canvas id="match-area-canvas" aria-label="First video frame; drag to select the landscape area used for feature matching"></canvas>
+              <p class="options-note">Trace a lasso around the landscape area. Release to close the polygon; draw again to replace it.</p>
+              <canvas id="match-area-canvas" aria-label="First video frame; draw a freehand lasso around the landscape area used for feature matching"></canvas>
               <div class="beta-actions">
-                <button id="clear-match-area" class="secondary beta-button" type="button">Clear area</button>
+                <button id="clear-match-area" class="secondary beta-button" type="button">Clear lasso</button>
                 <button id="close-match-area-picker" class="secondary beta-button" type="button">Done</button>
               </div>
             </div>
@@ -85,16 +85,21 @@
         <div class="beta-feature">
           <label><input id="limit-time-range" type="checkbox" /> Start and end time</label>
           <p class="options-note">Project only a selected part of the video. Times are seconds from the first frame.</p>
-          <div id="time-range-controls" class="beta-time-fields" hidden>
-            <label for="range-start">Start (seconds)<input id="range-start" type="number" min="0" step="0.1" value="0" /></label>
-            <label for="range-end">End (seconds)<input id="range-end" type="number" min="0" step="0.1" placeholder="End of video" /></label>
-            <p class="options-note">Leave End blank to use the end of the video. Start is included; End is exclusive. Every decoded frame in that interval is used.</p>
+          <div id="time-range-controls" hidden>
+            <div class="trim-preview">
+              <video id="trim-preview-video" controls playsinline muted preload="metadata"></video>
+              <p id="trim-preview-status" class="options-note">Choose a video to preview it here.</p>
+              <button id="preview-selected-range" class="secondary beta-button" type="button" disabled>Preview selected range</button>
+              <div class="trim-window-track" aria-hidden="true"><span id="trim-range-selection"></span><span id="trim-playhead-marker"></span></div>
+            </div>
+            <div class="beta-time-fields">
+              <label for="range-start">Start (seconds)<input id="range-start" type="number" min="0" step="0.1" value="0" /></label>
+              <button id="set-range-start" class="secondary beta-button" type="button" disabled>Set start at playhead</button>
+              <label for="range-end">End (seconds)<input id="range-end" type="number" min="0" step="0.1" placeholder="End of video" /></label>
+              <button id="set-range-end" class="secondary beta-button" type="button" disabled>Set end at playhead</button>
+              <p class="options-note">Scrub the preview and set either boundary at the playhead, or enter seconds directly. Leave End blank to use the video end. Start is included; End is exclusive.</p>
+            </div>
           </div>
-        </div>
-
-        <div class="beta-feature">
-          <label><input id="show-timing-report" type="checkbox" /> Frame timing report</label>
-          <p class="options-note">Report decoded sample count, duplicate timestamps, and unusually long timestamp intervals.</p>
         </div>
       </section>
 
@@ -102,13 +107,13 @@
         <h2 id="usage-heading">How to use the projections</h2>
         <ol>
           <li>Choose a video file that your browser can play.</li>
-          <li>Keep the default minimum projection, or select <strong>Use maximum projection</strong> to keep the brightest value at each pixel.</li>
+          <li>Keep the default minimum projection, or select <strong>Create both minimum and maximum projections</strong> to get both results.</li>
           <li>Choose any extra frame sets, then select <strong>Generate projection</strong>. The full projection is always included. <strong>KEEP THIS TAB OPEN AND VISIBLE DURING PROJECTION GENERATION.</strong></li>
           <li>When the results appear, select <strong>Save image</strong> under each PNG you want to keep.</li>
         </ol>
         <h3>Choosing frame sets</h3>
         <p>Every 2nd through every 10th frame creates 2 to 10 complementary images. For example, Every 2nd frame produces one image from frames 1, 3, 5… and another from frames 2, 4, 6…. Images are labelled A, B, C, and so on. Every 2nd and every 3rd frame are selected by default; select more intervals for additional views, which take longer to process.</p>
-        <p>The minimum projection combines the darkest RGB values across frames before making a grayscale image, so bright moving objects appear as dark paths. The maximum option combines the brightest values. <strong>Show live full projection</strong> previews the full result during processing and can be turned off.</p>
+        <p>The minimum projection combines the darkest RGB values across frames before making a grayscale image, so bright moving objects appear as dark paths. <strong>Create both minimum and maximum projections</strong> keeps that minimum result and adds a maximum projection. <strong>Show live full projection</strong> previews the full result during processing and can be turned off.</p>
       </section>
 
       <section id="progress-panel" class="card progress-card" hidden aria-live="polite">
@@ -120,7 +125,6 @@
       <section id="result-panel" class="card result-card" hidden aria-labelledby="result-heading">
         <div class="result-heading"><div><p class="eyebrow">Finished</p><h2 id="result-heading">Your projection</h2></div><span id="result-size"></span></div>
         <p id="result-summary" class="result-summary" role="status"></p>
-        <p id="timing-report" class="timing-report" role="status" hidden></p>
         <div id="result-images"></div>
       </section>
 
@@ -140,6 +144,6 @@
       <canvas id="frame-canvas" hidden></canvas>
     </main>
     <script src="https://cdn.jsdelivr.net/pyodide/v0.28.1/full/pyodide.js"></script>
-    <script src="app.js?v=R7K3"></script>
+    <script src="app.js?v=N8L4"></script>
   </body>
 </html>
