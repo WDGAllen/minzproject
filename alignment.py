@@ -2,6 +2,7 @@
 
 import json
 import math
+from array import array
 
 import cv2
 import numpy as np
@@ -39,6 +40,10 @@ class AlignedProjection:
         self.trace_output = None
         self.trace_frame_transforms = {}
         self.trace_replay_transforms = False
+        self.trace_detection_records = array("I")
+        self.trace_mask_data = bytearray()
+        self.trace_frame_detection_ranges = []
+        self.trace_selected_regions = []
 
     @staticmethod
     def _estimate_rigid_transform(src, dst):
@@ -179,7 +184,7 @@ class AlignedProjection:
                 if self.create_maximum:
                     np.maximum(current["maximum"], aligned, out=current["maximum"])
         if bool(include_trace):
-            self._process_trace_aligned(aligned, int(frame_index), True)
+            self._composite_saved_trace_regions(aligned, int(frame_index))
         return outcome
 
     def _to_bgr(self, js_pixels):
@@ -236,6 +241,10 @@ class AlignedProjection:
     def _reset_trace_tracks(self):
         self.trace_tracks = {}
         self.trace_next_id = 1
+        self.trace_detection_records = array("I")
+        self.trace_mask_data = bytearray()
+        self.trace_frame_detection_ranges = []
+        self.trace_selected_regions = []
 
     def _trace_components(self, aligned):
         if self.trace_background is None:
@@ -247,7 +256,14 @@ class AlignedProjection:
         mask = (difference >= low).astype(np.uint8)
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), dtype=np.uint8))
         count, labels, stats, centroids = cv2.connectedComponentsWithStats(mask, 8)
-        strong_labels = set(int(value) for value in np.unique(labels[strong]) if int(value) > 0)
+        strong_positions = np.flatnonzero(strong & (labels > 0))
+        strong_component_labels = labels.ravel()[strong_positions]
+        unique_strong_labels, first_strong_indices = np.unique(strong_component_labels, return_index=True)
+        seed_positions = {
+            int(label): (int(flat_index % self.width), int(flat_index // self.width))
+            for label, flat_index in zip(unique_strong_labels, strong_positions[first_strong_indices])
+        }
+        strong_labels = set(seed_positions)
         max_area = max(800, int(self.width * self.height * 0.04))
         components = []
         for label in range(1, count):
@@ -264,6 +280,7 @@ class AlignedProjection:
                 "y": float(centroids[label, 1]),
                 "area": area,
                 "bbox": (x, y, width, height),
+                "seed": seed_positions[label],
             })
         return components, labels
 
@@ -326,7 +343,7 @@ class AlignedProjection:
         if len(track["points"]) > 300:
             track["points"] = track["points"][::2]
 
-    def _process_trace_aligned(self, aligned, frame_index, composite):
+    def _process_trace_aligned(self, aligned, frame_index):
         components, labels = self._trace_components(aligned)
         active = [
             track for track in self.trace_tracks.values()
@@ -362,27 +379,102 @@ class AlignedProjection:
                 continue
             track = self._new_trace(frame_index, component)
             assignment[component_index] = track["id"]
-        if composite and self.trace_output is not None:
-            for component_index, trace_id in assignment.items():
-                if trace_id not in self.trace_selected:
-                    continue
-                component_mask = labels == components[component_index]["label"]
-                self.trace_output[component_mask] = aligned[component_mask]
+        record_start = len(self.trace_detection_records) // 9
+        for component_index, trace_id in assignment.items():
+            component = components[component_index]
+            x, y, width, height = component["bbox"]
+            seed_x, seed_y = component["seed"]
+            packed_mask = np.packbits(
+                labels[y:y + height, x:x + width] == component["label"], axis=None,
+            ).tobytes()
+            if len(self.trace_mask_data) + len(packed_mask) <= 64 * 1024 * 1024:
+                mask_offset = len(self.trace_mask_data)
+                mask_length = len(packed_mask)
+                self.trace_mask_data.extend(packed_mask)
+            else:
+                # Keep the region metadata; generation can rebuild this rare mask in its crop.
+                mask_offset = 0
+                mask_length = 0
+            self.trace_detection_records.extend((
+                int(trace_id), int(x), int(y), int(width), int(height),
+                int(seed_x), int(seed_y), mask_offset, mask_length,
+            ))
+        record_end = len(self.trace_detection_records) // 9
+        while len(self.trace_frame_detection_ranges) < frame_index:
+            self.trace_frame_detection_ranges.append((record_start, record_start))
+        if len(self.trace_frame_detection_ranges) == frame_index:
+            self.trace_frame_detection_ranges.append((record_start, record_end))
+        else:
+            self.trace_frame_detection_ranges[frame_index] = (record_start, record_end)
 
     def analyze_trace_frame(self, js_pixels, frame_index):
         aligned, outcome = self._align_bgr(self._to_bgr(js_pixels), int(frame_index))
-        self._process_trace_aligned(aligned, int(frame_index), False)
+        self._process_trace_aligned(aligned, int(frame_index))
         return outcome
 
     def set_selected_traces(self, selected_json):
         self.trace_selected = set(int(value) for value in json.loads(str(selected_json)))
         self.trace_output = self.trace_background.copy() if self.trace_background is not None else None
         self.trace_replay_transforms = True
-        self._reset_trace_tracks()
+        self.trace_selected_regions = [[] for _ in self.trace_frame_detection_ranges]
+        records = self.trace_detection_records
+        for frame_index, (start, end) in enumerate(self.trace_frame_detection_ranges):
+            frame_regions = self.trace_selected_regions[frame_index]
+            for record_index in range(start, end):
+                offset = record_index * 9
+                trace_id = records[offset]
+                x = records[offset + 1]
+                y = records[offset + 2]
+                width = records[offset + 3]
+                height = records[offset + 4]
+                seed_x = records[offset + 5]
+                seed_y = records[offset + 6]
+                mask_offset = records[offset + 7]
+                mask_length = records[offset + 8]
+                if trace_id in self.trace_selected:
+                    frame_regions.append((x, y, width, height, seed_x, seed_y, mask_offset, mask_length))
+
+    def _composite_saved_trace_regions(self, aligned, frame_index):
+        if self.trace_output is None or frame_index >= len(self.trace_selected_regions):
+            return
+        for x, y, width, height, seed_x, seed_y, mask_offset, mask_length in self.trace_selected_regions[frame_index]:
+            if mask_length:
+                packed_mask = np.frombuffer(
+                    self.trace_mask_data, dtype=np.uint8, count=mask_length, offset=mask_offset,
+                )
+                component_mask = np.unpackbits(packed_mask)[:width * height].reshape(height, width).astype(bool)
+                source_roi = aligned[y:y + height, x:x + width]
+                output_roi = self.trace_output[y:y + height, x:x + width]
+                output_roi[component_mask] = source_roi[component_mask]
+                continue
+            left = max(0, x - 2)
+            top = max(0, y - 2)
+            right = min(self.width, x + width + 2)
+            bottom = min(self.height, y + height + 2)
+            source_roi = aligned[top:bottom, left:right]
+            background_roi = self.trace_background[top:bottom, left:right]
+            difference = np.max(
+                np.abs(source_roi.astype(np.int16) - background_roi.astype(np.int16)), axis=2,
+            )
+            high = np.maximum(self.trace_threshold, 8 + self.trace_noise[top:bottom, left:right].astype(np.float32) * 2.5)
+            low = np.maximum(5, high * 0.58)
+            mask = (difference >= low).astype(np.uint8)
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), dtype=np.uint8))
+            _, labels, _, _ = cv2.connectedComponentsWithStats(mask, 8)
+            local_seed_x = seed_x - left
+            local_seed_y = seed_y - top
+            if not (0 <= local_seed_x < labels.shape[1] and 0 <= local_seed_y < labels.shape[0]):
+                continue
+            component_label = int(labels[local_seed_y, local_seed_x])
+            if component_label == 0:
+                continue
+            component_mask = labels == component_label
+            output_roi = self.trace_output[top:bottom, left:right]
+            output_roi[component_mask] = source_roi[component_mask]
 
     def process_trace_frame(self, js_pixels, frame_index):
         aligned, outcome = self._align_bgr(self._to_bgr(js_pixels), int(frame_index))
-        self._process_trace_aligned(aligned, int(frame_index), True)
+        self._composite_saved_trace_regions(aligned, int(frame_index))
         return outcome
 
     def reset_alignment_counts(self):

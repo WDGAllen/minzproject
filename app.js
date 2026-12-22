@@ -1,4 +1,4 @@
-const BUILD_ID = 'P4V7';
+const BUILD_ID = 'P4V8';
 const fileInput = document.querySelector('#video-file');
 const fileName = document.querySelector('#file-name');
 const generateButton = document.querySelector('#generate');
