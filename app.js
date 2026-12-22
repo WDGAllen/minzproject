@@ -1,4 +1,4 @@
-const BUILD_ID = 'P4V10';
+const BUILD_ID = 'P4V11';
 const fileInput = document.querySelector('#video-file');
 const fileName = document.querySelector('#file-name');
 const generateButton = document.querySelector('#generate');
@@ -35,26 +35,16 @@ const trimPlayheadMarker = document.querySelector('#trim-playhead-marker');
 const previewSelectedRangeButton = document.querySelector('#preview-selected-range');
 const setRangeStartButton = document.querySelector('#set-range-start');
 const setRangeEndButton = document.querySelector('#set-range-end');
-const traceCompositeToggle = document.querySelector('#enable-trace-composite');
-const traceControls = document.querySelector('#trace-controls');
-const traceBackgroundMode = document.querySelector('#trace-background-mode');
-const traceBackgroundSampleControls = document.querySelector('#trace-background-sample-controls');
-const traceSampleCount = document.querySelector('#trace-sample-count');
-const traceDetectionScale = document.querySelector('#trace-detect-scale');
-const traceSensitivity = document.querySelector('#trace-sensitivity');
-const reviewMotionTracesButton = document.querySelector('#review-motion-traces');
-const traceReviewStatus = document.querySelector('#trace-review-status');
-const traceReview = document.querySelector('#trace-review');
-const traceReviewCanvas = document.querySelector('#trace-review-canvas');
-const traceReviewFrameSlider = document.querySelector('#trace-review-frame');
-const traceReviewFrameLabel = document.querySelector('#trace-review-frame-label');
-const traceQualityFilter = document.querySelector('#trace-quality-filter');
-const traceQualityValue = document.querySelector('#trace-quality-value');
-const traceList = document.querySelector('#trace-list');
-const traceSelectionStatus = document.querySelector('#trace-selection-status');
-const mergeSelectedTracesButton = document.querySelector('#merge-selected-traces');
-const splitSelectedTracesButton = document.querySelector('#split-selected-traces');
-const showMoreTracesButton = document.querySelector('#show-more-traces');
+const differenceViewerToggle = document.querySelector('#enable-frame-difference-viewer');
+const differenceViewerControls = document.querySelector('#frame-difference-controls');
+const loadFrameDifferencesButton = document.querySelector('#load-frame-differences');
+const frameDifferenceStatus = document.querySelector('#frame-difference-status');
+const frameDifferenceViewer = document.querySelector('#frame-difference-viewer');
+const frameDifferenceCanvas = document.querySelector('#frame-difference-canvas');
+const frameDifferenceSlider = document.querySelector('#frame-difference-slider');
+const frameDifferenceLabel = document.querySelector('#frame-difference-label');
+const previousFrameDifferenceButton = document.querySelector('#previous-frame-difference');
+const nextFrameDifferenceButton = document.querySelector('#next-frame-difference');
 
 let selectedFile = null;
 let outputUrls = [];
@@ -67,23 +57,13 @@ let matchAreaDrag = null;
 let trimPreviewUrl = null;
 let trimRangePlaybackEnd = null;
 let trimPreviewFailed = false;
-let traceReviewProcessor = null;
-let traceReviewRecords = [];
-let traceReviewGroups = [];
-let selectedTraceIds = new Set();
-let traceReviewBackground = null;
-let traceReviewConfigKey = null;
-let traceReviewFrameTimestamps = [];
-let traceReviewTrackStart = 0;
-let traceReviewSink = null;
-let traceReviewInput = null;
-let traceReviewScanCanvas = null;
-let traceReviewOverlay = null;
-let traceReviewFrameRequest = 0;
-let nextTraceGroupId = 1;
-let traceVisibleLimit = 100;
-let traceAnalysisRunning = false;
-let traceLockedControlStates = null;
+let differenceViewerInput = null;
+let differenceViewerSink = null;
+let differenceFrameTimestamps = [];
+let differenceVideoTrackStart = 0;
+let differenceFrameRequest = 0;
+let differenceListRequest = 0;
+let differenceListLoading = false;
 
 function loadMediaRuntime() {
   if (!mediaRuntimePromise) {
@@ -103,11 +83,10 @@ function updateAlignmentOptions() {
   }
 }
 
-stabilizationToggle.addEventListener('change', () => { updateAlignmentOptions(); invalidateTraceReview(); });
+stabilizationToggle.addEventListener('change', updateAlignmentOptions);
 updateAlignmentOptions();
 
 customMatchAreaToggle.addEventListener('change', () => {
-  invalidateTraceReview();
   customMatchControls.hidden = !customMatchAreaToggle.checked;
   if (customMatchAreaToggle.checked && !matchAreaSelection) {
     matchAreaStatus.textContent = selectedFile ? 'Open the first frame and trace a lasso around a matching area.' : 'Choose a video first.';
@@ -116,7 +95,7 @@ customMatchAreaToggle.addEventListener('change', () => {
 });
 
 limitTimeRangeToggle.addEventListener('change', () => {
-  invalidateTraceReview();
+  resetFrameDifferenceViewer();
   timeRangeControls.hidden = !limitTimeRangeToggle.checked;
   if (limitTimeRangeToggle.checked) {
     if (selectedFile && !trimPreviewUrl) {
@@ -197,19 +176,19 @@ trimPreviewVideo.addEventListener('timeupdate', () => {
   }
   updateTrimPreviewStatus();
 });
-rangeStartInput.addEventListener('input', () => { trimRangePlaybackEnd = null; updateTrimPreviewStatus(); invalidateTraceReview(); });
-rangeEndInput.addEventListener('input', () => { trimRangePlaybackEnd = null; updateTrimPreviewStatus(); invalidateTraceReview(); });
+rangeStartInput.addEventListener('input', () => { trimRangePlaybackEnd = null; updateTrimPreviewStatus(); resetFrameDifferenceViewer(); });
+rangeEndInput.addEventListener('input', () => { trimRangePlaybackEnd = null; updateTrimPreviewStatus(); resetFrameDifferenceViewer(); });
 setRangeStartButton.addEventListener('click', () => {
   trimRangePlaybackEnd = null;
   rangeStartInput.value = trimPreviewVideo.currentTime.toFixed(2);
   updateTrimPreviewStatus();
-  invalidateTraceReview();
+  resetFrameDifferenceViewer();
 });
 setRangeEndButton.addEventListener('click', () => {
   trimRangePlaybackEnd = null;
   rangeEndInput.value = trimPreviewVideo.currentTime.toFixed(2);
   updateTrimPreviewStatus();
-  invalidateTraceReview();
+  resetFrameDifferenceViewer();
 });
 previewSelectedRangeButton.addEventListener('click', async () => {
   const start = Number(rangeStartInput.value);
@@ -317,7 +296,6 @@ async function showMatchAreaPicker() {
 
 openMatchAreaPickerButton.addEventListener('click', showMatchAreaPicker);
 document.querySelector('#clear-match-area').addEventListener('click', () => {
-  invalidateTraceReview();
   matchAreaSelection = null;
   renderMatchArea(null);
   matchAreaStatus.textContent = 'No lasso selected. Trace around the landscape area.';
@@ -353,7 +331,6 @@ matchAreaCanvas.addEventListener('pointerup', event => {
     return;
   }
   matchAreaSelection = polygon.map(point => ({ ...point }));
-  invalidateTraceReview();
   renderMatchArea();
   matchAreaStatus.textContent = `Lasso selected: about ${Math.round(polygonArea(polygon) * 100)}% of the frame.`;
   openMatchAreaPickerButton.textContent = 'Adjust lasso';
@@ -397,510 +374,178 @@ function buildProjectionVariants() {
   return variants;
 }
 
-function traceConfigKey() {
-  return JSON.stringify({
-    file: selectedFile ? [selectedFile.name, selectedFile.size, selectedFile.lastModified] : null,
-    range: [limitTimeRangeToggle.checked, rangeStartInput.value, rangeEndInput.value],
-    detectScale: document.querySelector('#detect-scale').value,
-    transform: document.querySelector('#transform-model').value,
-    skyMask: document.querySelector('#mask-sky').checked,
-    matchingArea: customMatchAreaToggle.checked ? matchAreaSelection : null,
-    stabilizedOutputs: stabilizationToggle.checked,
-    maximumOutput: document.querySelector('#both-projections').checked,
-    variants: buildProjectionVariants().map(({ key, step, offset }) => ({ key, step, offset })),
-    background: traceBackgroundMode.value,
-    sampleCount: traceSampleCount.value,
-    traceScanSize: traceDetectionScale.value,
-    sensitivity: traceSensitivity.value,
-  });
-}
-
 function updateGenerateButton() {
-  if (traceCompositeToggle.checked) {
-    const count = selectedTraceIds.size;
-    generateButton.disabled = !selectedFile || !traceReviewProcessor || count === 0 || traceAnalysisRunning;
-    generateButton.textContent = count ? `Generate projections + ${count} selected trace${count === 1 ? '' : 's'}` : 'Select traces to generate';
-  } else {
-    generateButton.disabled = !selectedFile;
-    generateButton.textContent = 'Generate projection';
+  generateButton.disabled = !selectedFile;
+  generateButton.textContent = 'Generate projection';
+}
+
+function resetFrameDifferenceViewer() {
+  differenceListRequest += 1;
+  differenceFrameRequest += 1;
+  differenceListLoading = false;
+  differenceViewerInput?.dispose?.();
+  differenceViewerInput = null;
+  differenceViewerSink = null;
+  differenceFrameTimestamps = [];
+  differenceViewer.hidden = true;
+  frameDifferenceSlider.disabled = true;
+  frameDifferenceSlider.max = '0';
+  frameDifferenceSlider.value = '0';
+  frameDifferenceLabel.textContent = '—';
+  previousFrameDifferenceButton.disabled = true;
+  nextFrameDifferenceButton.disabled = true;
+  loadFrameDifferencesButton.disabled = !selectedFile;
+  if (differenceViewerToggle.checked) {
+    frameDifferenceStatus.textContent = selectedFile ? 'Load frame pairs for the current time range.' : 'Choose a video first.';
   }
 }
 
-function invalidateTraceReview() {
-  if (traceAnalysisRunning) return;
-  traceReviewProcessor?.destroy?.();
-  traceReviewFrameRequest += 1;
-  traceReviewInput?.dispose?.();
-  traceReviewProcessor = null;
-  traceReviewInput = null;
-  traceReviewSink = null;
-  traceReviewRecords = [];
-  traceReviewGroups = [];
-  selectedTraceIds = new Set();
-  traceReviewBackground = null;
-  traceReviewOverlay = null;
-  traceReviewFrameTimestamps = [];
-  traceReviewScanCanvas = null;
-  traceReviewFrameSlider.disabled = true;
-  traceReviewFrameSlider.max = '0';
-  traceReviewFrameLabel.textContent = '—';
-  traceReviewConfigKey = null;
-  traceReview.hidden = true;
-  traceList.replaceChildren();
-  if (traceCompositeToggle.checked) {
-    traceReviewStatus.textContent = selectedFile ? 'Settings changed. Find traces again to review this video.' : 'Choose a video first.';
-  }
-  updateGenerateButton();
+function setDifferenceFrameIndex(index) {
+  if (differenceFrameTimestamps.length < 2) return;
+  const maximum = differenceFrameTimestamps.length - 2;
+  const nextIndex = Math.max(0, Math.min(maximum, Number(index)));
+  frameDifferenceSlider.value = String(nextIndex);
+  renderDifferenceFrame();
 }
 
-function setTraceAnalysisLock(locked) {
-  const controls = [
-    fileInput, traceCompositeToggle, traceBackgroundMode, traceSampleCount, traceDetectionScale, traceSensitivity,
-    limitTimeRangeToggle, rangeStartInput, rangeEndInput, stabilizationToggle,
-    customMatchAreaToggle, openMatchAreaPickerButton, document.querySelector('#clear-match-area'),
-    document.querySelector('#detect-scale'), document.querySelector('#transform-model'), document.querySelector('#mask-sky'),
-    document.querySelector('#both-projections'), document.querySelector('#every-2'), document.querySelector('#every-3'),
-    ...document.querySelectorAll('.extra-step'),
-  ];
-  if (locked) {
-    traceLockedControlStates = new Map(controls.map(control => [control, control.disabled]));
-    controls.forEach(control => { control.disabled = true; });
-  } else if (traceLockedControlStates) {
-    traceLockedControlStates.forEach((wasDisabled, control) => { control.disabled = wasDisabled; });
-    traceLockedControlStates = null;
-  }
-}
-
-function visibleTraceRecords() {
-  return filteredTraceRecords().slice(0, traceVisibleLimit);
-}
-
-function filteredTraceRecords() {
-  const minimum = Number(traceQualityFilter.value);
-  return traceReviewGroups.filter(trace => trace.smoothness >= minimum);
-}
-
-function traceColour(traceId) {
-  const value = String(traceId).split('').reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0, 0);
-  return `hsl(${(value * 137.508) % 360} 82% 48%)`;
-}
-
-function makeTraceGroup(members, id = `group-${nextTraceGroupId++}`) {
-  const detections = members.reduce((total, trace) => total + trace.detections, 0);
-  const weight = Math.max(1, detections);
-  return {
-    id,
-    traceIds: members.map(trace => trace.id),
-    segments: members.map(trace => trace.points),
-    detections,
-    smoothness: Math.round(members.reduce((total, trace) => total + trace.smoothness * trace.detections, 0) / weight),
-    pathLength: members.reduce((total, trace) => total + trace.pathLength, 0),
-    startSeconds: Math.min(...members.map(trace => trace.startSeconds)),
-    endSeconds: Math.max(...members.map(trace => trace.endSeconds)),
-  };
-}
-
-function rawTraceGroup(trace) {
-  return makeTraceGroup([trace], `trace-${trace.id}`);
-}
-
-function renderTraceReviewCanvas() {
-  if (!traceReviewBackground) return;
-  const context = traceReviewCanvas.getContext('2d');
-  context.putImageData(traceReviewBackground, 0, 0);
-  if (traceReviewOverlay && traceReviewScanCanvas) {
-    const overlayCanvas = document.createElement('canvas');
-    overlayCanvas.width = traceReviewScanCanvas.width;
-    overlayCanvas.height = traceReviewScanCanvas.height;
-    overlayCanvas.getContext('2d').putImageData(traceReviewOverlay, 0, 0);
-    context.drawImage(overlayCanvas, 0, 0, traceReviewCanvas.width, traceReviewCanvas.height);
-  }
-  const visibleIds = new Set(visibleTraceRecords().map(trace => trace.id));
-  for (const trace of traceReviewGroups) {
-    if (!visibleIds.has(trace.id)) continue;
-    context.lineCap = 'round';
-    context.lineJoin = 'round';
-    context.lineWidth = selectedTraceIds.has(trace.id) ? 3.5 : 2;
-    context.globalAlpha = selectedTraceIds.has(trace.id) ? 1 : 0.48;
-    context.strokeStyle = traceColour(trace.id);
-    context.fillStyle = traceColour(trace.id);
-    for (const points of trace.segments) {
-      if (!points.length) continue;
-      if (points.length === 1) {
-        context.beginPath();
-        context.arc(points[0][0] * traceReviewCanvas.width, points[0][1] * traceReviewCanvas.height, 4, 0, Math.PI * 2);
-        context.fill();
-        continue;
-      }
-      context.beginPath();
-      points.forEach(([x, y], index) => {
-        const canvasX = x * traceReviewCanvas.width;
-        const canvasY = y * traceReviewCanvas.height;
-        if (index === 0) context.moveTo(canvasX, canvasY);
-        else context.lineTo(canvasX, canvasY);
-      });
-      context.stroke();
-    }
-  }
-  context.globalAlpha = 1;
-}
-
-function updateTraceReview() {
-  traceQualityValue.textContent = traceQualityFilter.value;
-  const filtered = filteredTraceRecords();
-  const visible = visibleTraceRecords();
-  traceList.replaceChildren();
-  if (!traceReviewRecords.length) {
-    traceList.textContent = 'No changed regions were found. Try a higher sensitivity or a shorter section with visible movement.';
-  } else if (!visible.length) {
-    traceList.textContent = 'No candidates meet this ranking filter. Lower it to inspect more paths.';
-  } else {
-    for (const trace of visible) {
-      const row = document.createElement('label');
-      row.className = 'trace-row';
-      const checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.checked = selectedTraceIds.has(trace.id);
-      checkbox.addEventListener('change', () => {
-        if (checkbox.checked) selectedTraceIds.add(trace.id);
-        else selectedTraceIds.delete(trace.id);
-        updateTraceReview();
-      });
-      const swatch = document.createElement('span');
-      swatch.className = 'trace-swatch';
-      swatch.style.backgroundColor = traceColour(trace.id);
-      const description = document.createElement('span');
-      description.textContent = `${trace.traceIds.length > 1 ? 'Merged group' : 'Candidate'} · ${trace.detections} detections · rank ${trace.smoothness} · ${trace.startSeconds.toFixed(1)}–${trace.endSeconds.toFixed(1)} s · ${Math.round(trace.pathLength)} px`;
-      row.append(checkbox, swatch, description);
-      traceList.append(row);
-    }
-  }
-  const selectedGroups = traceReviewGroups.filter(trace => selectedTraceIds.has(trace.id));
-  showMoreTracesButton.hidden = filtered.length <= visible.length;
-  if (!showMoreTracesButton.hidden) {
-    showMoreTracesButton.textContent = `Show ${Math.min(100, filtered.length - visible.length)} more of ${filtered.length} candidates`;
-  }
-  mergeSelectedTracesButton.disabled = selectedGroups.length < 2;
-  splitSelectedTracesButton.disabled = selectedGroups.length !== 1 || selectedGroups[0].traceIds.length < 2;
-  traceSelectionStatus.textContent = `${selectedTraceIds.size} candidate group${selectedTraceIds.size === 1 ? '' : 's'} selected. Click a path or row to select; merge fragmented paths that belong to one flight.`;
-  renderTraceReviewCanvas();
-  updateGenerateButton();
-}
-
-function pointToSegmentDistance(px, py, ax, ay, bx, by) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const lengthSquared = dx * dx + dy * dy;
-  const t = lengthSquared ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSquared)) : 0;
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-traceReviewCanvas.addEventListener('click', event => {
-  if (!traceReviewBackground) return;
-  const bounds = traceReviewCanvas.getBoundingClientRect();
-  const x = (event.clientX - bounds.left) / bounds.width;
-  const y = (event.clientY - bounds.top) / bounds.height;
-  const frameIndex = Number(traceReviewFrameSlider.value);
-  const detectedTraceId = Number(traceReviewProcessor?.get_trace_candidate_at(frameIndex, x, y) ?? -1);
-  if (detectedTraceId > 0) {
-    const detectedGroup = traceReviewGroups.find(trace => trace.traceIds.includes(detectedTraceId));
-    if (detectedGroup) {
-      const groupIndex = traceReviewGroups.indexOf(detectedGroup);
-      traceVisibleLimit = Math.max(traceVisibleLimit, groupIndex + 1);
-      if (detectedGroup.smoothness < Number(traceQualityFilter.value)) {
-        traceQualityFilter.value = String(detectedGroup.smoothness);
-      }
-      if (selectedTraceIds.has(detectedGroup.id)) selectedTraceIds.delete(detectedGroup.id);
-      else selectedTraceIds.add(detectedGroup.id);
-      updateTraceReview();
-      return;
-    }
-  }
-  let closest = null;
-  let closestDistance = 12 / Math.max(1, traceReviewCanvas.width);
-  for (const trace of visibleTraceRecords()) {
-    for (const points of trace.segments) {
-      if (points.length === 1) {
-        const distance = Math.hypot(x - points[0][0], y - points[0][1]);
-        if (distance < closestDistance) { closestDistance = distance; closest = trace; }
-      }
-      for (let index = 1; index < points.length; index += 1) {
-        const [ax, ay] = points[index - 1];
-        const [bx, by] = points[index];
-        const distance = pointToSegmentDistance(x, y, ax, ay, bx, by);
-        if (distance < closestDistance) { closestDistance = distance; closest = trace; }
-      }
-    }
-  }
-  if (!closest) return;
-  if (selectedTraceIds.has(closest.id)) selectedTraceIds.delete(closest.id);
-  else selectedTraceIds.add(closest.id);
-  updateTraceReview();
-});
-
-mergeSelectedTracesButton.addEventListener('click', () => {
-  const selected = traceReviewGroups.filter(trace => selectedTraceIds.has(trace.id));
-  if (selected.length < 2) return;
-  const memberIds = new Set(selected.flatMap(trace => trace.traceIds));
-  const members = traceReviewRecords.filter(trace => memberIds.has(trace.id));
-  const merged = makeTraceGroup(members);
-  traceReviewGroups = traceReviewGroups.filter(trace => !selectedTraceIds.has(trace.id));
-  traceReviewGroups.unshift(merged);
-  selectedTraceIds = new Set([merged.id]);
-  traceQualityFilter.value = String(Math.min(Number(traceQualityFilter.value), merged.smoothness));
-  updateTraceReview();
-});
-
-splitSelectedTracesButton.addEventListener('click', () => {
-  const selected = traceReviewGroups.find(trace => selectedTraceIds.has(trace.id));
-  if (!selected || selected.traceIds.length < 2) return;
-  const splitGroups = traceReviewRecords.filter(trace => selected.traceIds.includes(trace.id)).map(rawTraceGroup);
-  traceReviewGroups = splitGroups.concat(traceReviewGroups.filter(trace => trace.id !== selected.id));
-  selectedTraceIds = new Set(splitGroups.map(trace => trace.id));
-  if (splitGroups.length) {
-    traceQualityFilter.value = String(Math.min(Number(traceQualityFilter.value), ...splitGroups.map(trace => trace.smoothness)));
-  }
-  updateTraceReview();
-});
-
-async function updateTraceReviewFrame() {
-  if (!traceReviewSink || !traceReviewProcessor || !traceReviewScanCanvas || !traceReviewFrameTimestamps.length) return;
-  const frameIndex = Number(traceReviewFrameSlider.value);
-  const seconds = traceReviewFrameTimestamps[frameIndex];
-  const requestId = ++traceReviewFrameRequest;
-  traceReviewFrameLabel.textContent = `frame ${frameIndex + 1}/${traceReviewFrameTimestamps.length} · ${seconds.toFixed(2)} s`;
-  let sample = null;
-  let overlayProxy = null;
+async function renderDifferenceFrame() {
+  if (!differenceViewerSink || differenceFrameTimestamps.length < 2) return;
+  const pairIndex = Number(frameDifferenceSlider.value);
+  const firstTimestamp = differenceFrameTimestamps[pairIndex];
+  const secondTimestamp = differenceFrameTimestamps[pairIndex + 1];
+  const requestId = ++differenceFrameRequest;
+  frameDifferenceLabel.textContent = 'Pair ' + (pairIndex + 1) + '/' + (differenceFrameTimestamps.length - 1) + ' · ' +
+    (firstTimestamp - differenceVideoTrackStart).toFixed(3) + '–' +
+    (secondTimestamp - differenceVideoTrackStart).toFixed(3) + ' s';
+  let firstSample = null;
+  let secondSample = null;
   try {
-    sample = await traceReviewSink.getSample(traceReviewTrackStart + seconds);
-    if (!sample || requestId !== traceReviewFrameRequest) return;
-    const context = traceReviewScanCanvas.getContext('2d', { willReadFrequently: true });
-    sample.draw(context, 0, 0, traceReviewScanCanvas.width, traceReviewScanCanvas.height);
-    overlayProxy = traceReviewProcessor.get_trace_difference_overlay(
-      context.getImageData(0, 0, traceReviewScanCanvas.width, traceReviewScanCanvas.height).data,
-      frameIndex,
-    );
-    const bytes = overlayProxy.toJs();
-    traceReviewOverlay = context.createImageData(traceReviewScanCanvas.width, traceReviewScanCanvas.height);
-    traceReviewOverlay.data.set(bytes);
-    renderTraceReviewCanvas();
+    firstSample = await differenceViewerSink.getSample(firstTimestamp);
+    secondSample = await differenceViewerSink.getSample(secondTimestamp);
+    if (!firstSample || !secondSample || requestId !== differenceFrameRequest) return;
+    const firstCanvas = document.createElement('canvas');
+    const secondCanvas = document.createElement('canvas');
+    firstCanvas.width = secondCanvas.width = frameDifferenceCanvas.width;
+    firstCanvas.height = secondCanvas.height = frameDifferenceCanvas.height;
+    const firstContext = firstCanvas.getContext('2d', { willReadFrequently: true });
+    const secondContext = secondCanvas.getContext('2d', { willReadFrequently: true });
+    firstSample.draw(firstContext, 0, 0, firstCanvas.width, firstCanvas.height);
+    secondSample.draw(secondContext, 0, 0, secondCanvas.width, secondCanvas.height);
+    const firstPixels = firstContext.getImageData(0, 0, firstCanvas.width, firstCanvas.height).data;
+    const secondPixels = secondContext.getImageData(0, 0, secondCanvas.width, secondCanvas.height).data;
+    const resultContext = frameDifferenceCanvas.getContext('2d');
+    const result = resultContext.createImageData(frameDifferenceCanvas.width, frameDifferenceCanvas.height);
+    for (let source = 0, target = 0; source < firstPixels.length; source += 4, target += 4) {
+      const firstGray = 0.299 * firstPixels[source] + 0.587 * firstPixels[source + 1] + 0.114 * firstPixels[source + 2];
+      const secondGray = 0.299 * secondPixels[source] + 0.587 * secondPixels[source + 1] + 0.114 * secondPixels[source + 2];
+      const difference = Math.round(Math.abs(secondGray - firstGray));
+      result.data[target] = difference;
+      result.data[target + 1] = difference;
+      result.data[target + 2] = difference;
+      result.data[target + 3] = 255;
+    }
+    if (requestId === differenceFrameRequest) {
+      resultContext.putImageData(result, 0, 0);
+      previousFrameDifferenceButton.disabled = pairIndex === 0;
+      nextFrameDifferenceButton.disabled = pairIndex >= differenceFrameTimestamps.length - 2;
+    }
   } catch (error) {
-    if (requestId === traceReviewFrameRequest) {
-      traceReviewFrameLabel.textContent = `Preview unavailable at ${seconds.toFixed(2)} s`;
-      console.warn('Trace difference preview failed', error);
+    if (requestId === differenceFrameRequest) {
+      frameDifferenceStatus.textContent = 'Could not decode this adjacent frame pair: ' + (error?.message || error);
     }
   } finally {
-    overlayProxy?.destroy?.();
-    sample?.close?.();
+    firstSample?.close?.();
+    secondSample?.close?.();
   }
 }
 
-async function analyzeMotionTraces() {
-  if (!selectedFile || traceAnalysisRunning) return;
-  invalidateTraceReview();
-  const requestedCount = Math.max(3, Math.min(15, Number(traceSampleCount.value) || 5));
-  const cleanSampleCount = requestedCount % 2 ? requestedCount : Math.min(15, requestedCount + 1);
-  traceSampleCount.value = String(cleanSampleCount);
-  const analysisConfigKey = traceConfigKey();
-  traceAnalysisRunning = true;
-  setTraceAnalysisLock(true);
-  updateGenerateButton();
-  reviewMotionTracesButton.disabled = true;
-  traceReviewStatus.textContent = 'Opening the video and preparing background alignment…';
-  progressPanel.hidden = false;
-  resultPanel.hidden = true;
-  errorBox.hidden = true;
-  let decodingInput = null;
-  let sink = null;
-  let firstSample = null;
-  let processor = null;
+async function loadFrameDifferences() {
+  if (!selectedFile || differenceListLoading) return;
+  const requestId = ++differenceListRequest;
+  differenceListLoading = true;
+  loadFrameDifferencesButton.disabled = true;
+  frameDifferenceStatus.textContent = 'Opening video and indexing decoded frames…';
+  frameDifferenceViewer.hidden = true;
+  let input = null;
   try {
-    setProgress(0, 'Opening video decoder…');
     const { Input, BlobSource, ALL_FORMATS, VideoSampleSink } = await loadMediaRuntime();
-    decodingInput = new Input({ formats: ALL_FORMATS, source: new BlobSource(selectedFile) });
-    const track = await decodingInput.getPrimaryVideoTrack();
+    input = new Input({ formats: ALL_FORMATS, source: new BlobSource(selectedFile) });
+    const track = await input.getPrimaryVideoTrack();
     if (!track) throw new Error('This file has no video track.');
     if (!await track.canDecode()) throw new Error('This browser cannot decode this video format with the frame-accurate decoder.');
     const width = await track.getDisplayWidth();
     const height = await track.getDisplayHeight();
     const trackStart = await track.getFirstTimestamp();
     const duration = (await track.computeDuration()) - trackStart;
-    const useTimeRange = limitTimeRangeToggle.checked;
-    const startSeconds = useTimeRange ? Number(rangeStartInput.value) : 0;
-    const endSeconds = useTimeRange && rangeEndInput.value.trim() ? Number(rangeEndInput.value) : duration;
+    const startSeconds = limitTimeRangeToggle.checked ? Number(rangeStartInput.value) : 0;
+    const endSeconds = limitTimeRangeToggle.checked && rangeEndInput.value.trim() !== ''
+      ? Number(rangeEndInput.value)
+      : duration;
     if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) || startSeconds < 0 || endSeconds > duration || startSeconds >= endSeconds) {
-      throw new Error(`Enter a valid time range between 0 and ${duration.toFixed(2)} seconds, with the end after the start.`);
+      throw new Error('Enter a valid start and end time within this video, with the end after the start.');
     }
     const segmentStart = trackStart + startSeconds;
     const segmentEnd = trackStart + endSeconds;
-    sink = new VideoSampleSink(track);
-    const context = frameCanvas.getContext('2d', { willReadFrequently: true });
-    frameCanvas.width = width;
-    frameCanvas.height = height;
-    const scanMaxDimension = Number(traceDetectionScale.value);
-    const traceScale = scanMaxDimension === 0 ? 1 : Math.min(1, scanMaxDimension / Math.max(width, height));
-    const traceScanCanvas = document.createElement('canvas');
-    traceScanCanvas.width = Math.max(1, Math.round(width * traceScale));
-    traceScanCanvas.height = Math.max(1, Math.round(height * traceScale));
-    const traceScanContext = traceScanCanvas.getContext('2d', { willReadFrequently: true });
-    const runtime = await loadAlignmentRuntime();
-    const projectionVariants = buildProjectionVariants().map(({ key, step, offset }) => ({ key, step, offset }));
-    processor = runtime.processorClass(
-      width,
-      height,
-      Number(document.querySelector('#detect-scale').value),
-      JSON.stringify(projectionVariants),
-      document.querySelector('#both-projections').checked,
-      document.querySelector('#mask-sky').checked,
-      document.querySelector('#transform-model').value,
-      customMatchAreaToggle.checked ? JSON.stringify(matchAreaSelection) : 'null',
-    );
-    setProgress(3, 'Loading the first aligned frame…');
-    for await (const sample of sink.samples(segmentStart, segmentEnd)) {
-      firstSample = sample;
-      break;
-    }
-    if (!firstSample) throw new Error('Could not decode the first frame in this time range.');
-    firstSample.draw(context, 0, 0, width, height);
-    processor.initialize_trace_background(context.getImageData(0, 0, width, height).data, traceBackgroundMode.value, Number(traceSampleCount.value), Number(traceSensitivity.value), traceScale);
-    firstSample.close();
-    firstSample = null;
-
-    if (traceBackgroundMode.value === 'median') {
-      const samplePoolSize = Math.max(9, cleanSampleCount * 3);
-      const seenTimestamps = new Set();
-      for (let sampleIndex = 1; sampleIndex < samplePoolSize; sampleIndex += 1) {
-        const timestamp = segmentStart + (segmentEnd - segmentStart) * sampleIndex / samplePoolSize;
-        const sample = await sink.getSample(timestamp);
-        if (!sample) continue;
-        try {
-          const sampleKey = Math.round(sample.timestamp * 1000);
-          if (seenTimestamps.has(sampleKey)) continue;
-          seenTimestamps.add(sampleKey);
-          sample.draw(context, 0, 0, width, height);
-          processor.collect_trace_background_sample(context.getImageData(0, 0, width, height).data);
-        } finally {
-          sample.close();
-        }
-        setProgress(3 + sampleIndex / samplePoolSize * 7, `Finding clean background samples (${sampleIndex}/${samplePoolSize - 1})…`);
-      }
-    }
-    const cleanSampleCount = processor.finish_trace_background();
-    traceReviewStatus.textContent = traceBackgroundMode.value === 'median'
-      ? `Using the median of ${cleanSampleCount} low-change background frames. Scanning reduced-size motion regions…`
-      : 'Using the first frame in the selected range as the background. Scanning reduced-size motion regions…';
-    let frameIndex = 0;
-    const frameTimestamps = [];
+    const sink = new VideoSampleSink(track);
+    const timestamps = [];
+    let frameCount = 0;
     for await (const sample of sink.samples(segmentStart, segmentEnd)) {
       try {
-        frameTimestamps.push(sample.timestamp - trackStart);
-        sample.draw(traceScanContext, 0, 0, traceScanCanvas.width, traceScanCanvas.height);
-        const outcome = processor.analyze_trace_frame(
-          traceScanContext.getImageData(0, 0, traceScanCanvas.width, traceScanCanvas.height).data,
-          frameIndex,
-        );
-        if (frameIndex < 2) debug('Trace alignment estimate', `frame=${frameIndex + 1}\nresult=${outcome}`);
+        timestamps.push(sample.timestamp);
       } finally {
         sample.close();
       }
-      frameIndex += 1;
-      if (frameIndex % 3 === 0) {
-        const progress = 10 + Math.max(0, Math.min(85, (sample.timestamp - segmentStart) / (segmentEnd - segmentStart) * 85));
-        setProgress(progress, `Finding motion traces · decoded frame ${frameIndex}`);
+      frameCount += 1;
+      if (requestId !== differenceListRequest) return;
+      if (frameCount % 60 === 0) {
+        frameDifferenceStatus.textContent = 'Indexed ' + frameCount + ' frames…';
         await new Promise(requestAnimationFrame);
       }
     }
-    traceReviewRecords = JSON.parse(processor.get_trace_review_json());
-    traceReviewRecords.forEach(trace => {
-      trace.startSeconds = frameTimestamps[trace.startFrame] ?? startSeconds;
-      trace.endSeconds = frameTimestamps[trace.endFrame] ?? endSeconds;
-    });
-    traceReviewGroups = traceReviewRecords.map(rawTraceGroup);
-    nextTraceGroupId = 1;
-    traceVisibleLimit = 100;
-    const backgroundProxy = processor.get_trace_background_rgba();
-    const backgroundBytes = backgroundProxy.toJs();
-    const backgroundCanvas = document.createElement('canvas');
-    backgroundCanvas.width = width;
-    backgroundCanvas.height = height;
-    const backgroundContext = backgroundCanvas.getContext('2d');
-    const backgroundPixels = backgroundContext.createImageData(width, height);
-    backgroundPixels.data.set(backgroundBytes);
-    backgroundProxy.destroy();
-    backgroundContext.putImageData(backgroundPixels, 0, 0);
-    const displayScale = Math.min(1, 960 / width, 600 / height);
-    traceReviewCanvas.width = Math.max(1, Math.round(width * displayScale));
-    traceReviewCanvas.height = Math.max(1, Math.round(height * displayScale));
-    const traceContext = traceReviewCanvas.getContext('2d', { willReadFrequently: true });
-    traceContext.drawImage(backgroundCanvas, 0, 0, traceReviewCanvas.width, traceReviewCanvas.height);
-    traceReviewBackground = traceContext.getImageData(0, 0, traceReviewCanvas.width, traceReviewCanvas.height);
-    traceReviewProcessor = processor;
-    processor = null;
-    traceReviewInput = decodingInput;
-    traceReviewSink = sink;
-    traceReviewScanCanvas = traceScanCanvas;
-    traceReviewFrameTimestamps = frameTimestamps;
-    traceReviewTrackStart = trackStart;
-    traceReviewFrameSlider.max = String(Math.max(0, frameTimestamps.length - 1));
-    traceReviewFrameSlider.value = '0';
-    traceReviewFrameSlider.disabled = frameTimestamps.length < 2;
-    traceReviewOverlay = null;
-    decodingInput = null;
-    sink = null;
-    traceReviewConfigKey = analysisConfigKey;
-    selectedTraceIds = new Set();
-    traceReview.hidden = false;
-    traceReviewStatus.textContent = `${traceReviewRecords.length} candidate paths found across ${frameIndex} frames. Scrub the preview, then select or merge paths.`;
-    updateTraceReview();
-    await updateTraceReviewFrame();
-    setProgress(100, `Trace review ready · ${traceReviewRecords.length} candidate paths found.`);
+    if (requestId !== differenceListRequest) return;
+    if (timestamps.length < 2) throw new Error('The selected section needs at least two decoded frames.');
+    differenceVideoTrackStart = trackStart;
+    const previewScale = Math.min(1, 1920 / Math.max(width, height));
+    frameDifferenceCanvas.width = Math.max(1, Math.round(width * previewScale));
+    frameDifferenceCanvas.height = Math.max(1, Math.round(height * previewScale));
+    differenceFrameTimestamps = timestamps;
+    differenceViewerInput = input;
+    differenceViewerSink = sink;
+    input = null;
+    frameDifferenceSlider.max = String(timestamps.length - 2);
+    frameDifferenceSlider.value = '0';
+    frameDifferenceSlider.disabled = timestamps.length < 2;
+    frameDifferenceViewer.hidden = false;
+    frameDifferenceStatus.textContent = timestamps.length + ' frames indexed · ' + (timestamps.length - 1) +
+      ' adjacent-frame difference images · ' + startSeconds.toFixed(2) + '–' + endSeconds.toFixed(2) + ' s.';
+    await renderDifferenceFrame();
   } catch (error) {
-    console.error(error);
-    processor?.destroy?.();
-    traceReviewStatus.textContent = `Trace analysis stopped: ${error?.message || error}`;
-    errorBox.textContent = `Trace analysis stopped: ${error?.message || 'the video could not be analyzed.'}`;
-    errorBox.hidden = false;
+    if (requestId === differenceListRequest) {
+      frameDifferenceStatus.textContent = 'Difference viewer stopped: ' + (error?.message || error);
+    }
   } finally {
-    firstSample?.close();
-    await decodingInput?.dispose?.();
-    traceAnalysisRunning = false;
-    setTraceAnalysisLock(false);
-    reviewMotionTracesButton.disabled = !selectedFile;
-    progressPanel.hidden = true;
-    updateGenerateButton();
+    await input?.dispose?.();
+    if (requestId === differenceListRequest) {
+      differenceListLoading = false;
+      loadFrameDifferencesButton.disabled = !selectedFile;
+    }
   }
 }
 
-traceCompositeToggle.addEventListener('change', () => {
-  traceControls.hidden = !traceCompositeToggle.checked;
-  if (!traceCompositeToggle.checked) invalidateTraceReview();
-  else traceReviewStatus.textContent = selectedFile ? 'Find and review traces before generating.' : 'Choose a video first.';
-  updateGenerateButton();
+differenceViewerToggle.addEventListener('change', () => {
+  differenceViewerControls.hidden = !differenceViewerToggle.checked;
+  resetFrameDifferenceViewer();
 });
-traceBackgroundMode.addEventListener('change', () => {
-  traceBackgroundSampleControls.hidden = traceBackgroundMode.value !== 'median';
-  invalidateTraceReview();
-});
-traceSampleCount.addEventListener('input', invalidateTraceReview);
-traceDetectionScale.addEventListener('change', invalidateTraceReview);
-traceSensitivity.addEventListener('change', invalidateTraceReview);
-traceQualityFilter.addEventListener('input', () => { traceVisibleLimit = 100; updateTraceReview(); });
-reviewMotionTracesButton.addEventListener('click', analyzeMotionTraces);
-['#detect-scale', '#transform-model', '#mask-sky', '#stabilize', '#both-projections', '#every-2', '#every-3']
-  .forEach(selector => document.querySelector(selector).addEventListener('change', invalidateTraceReview));
-document.querySelectorAll('.extra-step').forEach(input => input.addEventListener('change', invalidateTraceReview));
-document.querySelector('#clear-selected-traces').addEventListener('click', () => {
-  selectedTraceIds.clear();
-  updateTraceReview();
-});
-traceReviewFrameSlider.addEventListener('input', updateTraceReviewFrame);
-showMoreTracesButton.addEventListener('click', () => { traceVisibleLimit += 100; updateTraceReview(); });
+loadFrameDifferencesButton.addEventListener('click', loadFrameDifferences);
+frameDifferenceSlider.addEventListener('input', () => setDifferenceFrameIndex(frameDifferenceSlider.value));
+previousFrameDifferenceButton.addEventListener('click', () => setDifferenceFrameIndex(Number(frameDifferenceSlider.value) - 1));
+nextFrameDifferenceButton.addEventListener('click', () => setDifferenceFrameIndex(Number(frameDifferenceSlider.value) + 1));
 
 fileInput.addEventListener('change', () => {
-  invalidateTraceReview();
   selectedFile = fileInput.files?.[0] || null;
+  resetFrameDifferenceViewer();
   fileName.textContent = selectedFile ? selectedFile.name : 'No video selected';
-  reviewMotionTracesButton.disabled = !selectedFile;
+  loadFrameDifferencesButton.disabled = !selectedFile;
   matchAreaSelection = null;
   matchAreaBaseImage = null;
   matchAreaDrag = null;
@@ -930,7 +575,6 @@ fileInput.addEventListener('change', () => {
   }
   resultPanel.hidden = true;
   errorBox.hidden = true;
-  traceReviewStatus.textContent = selectedFile ? 'Find and review traces before generating.' : 'Choose a video first.';
   updateGenerateButton();
 });
 
@@ -943,12 +587,6 @@ function setProgress(value, detail) {
 
 async function generateProjection() {
   if (!selectedFile) return;
-  const useTraceComposite = traceCompositeToggle.checked;
-  if (useTraceComposite && (!traceReviewProcessor || selectedTraceIds.size === 0 || traceReviewConfigKey !== traceConfigKey())) {
-    errorBox.textContent = 'Review the current settings and select at least one trace before generating.';
-    errorBox.hidden = false;
-    return;
-  }
   errorBox.hidden = true; resultPanel.hidden = true; previewPanel.hidden = true; progressPanel.hidden = false; generateButton.disabled = true; fileInput.disabled = true;
   outputUrls.forEach(URL.revokeObjectURL); outputUrls = []; resultImages.replaceChildren();
   if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = null;
@@ -994,21 +632,12 @@ async function generateProjection() {
       v.maximum = createMaximum && !stabilize ? new Uint8Array(width * height * 3) : null;
       v.first = true;
     });
-    if (stabilize || useTraceComposite) {
+    if (stabilize) {
       setProgress(0, 'Loading Python and OpenCV…');
       const runtime = await loadAlignmentRuntime();
       alignmentClass = runtime.processorClass;
-      if (useTraceComposite) {
-        alignmentProcessor = traceReviewProcessor;
-        const selectedRawTraceIds = traceReviewGroups
-          .filter(group => selectedTraceIds.has(group.id))
-          .flatMap(group => group.traceIds);
-        alignmentProcessor.set_selected_traces(JSON.stringify([...new Set(selectedRawTraceIds)]));
-        alignmentProcessor.reset_alignment_counts();
-      } else {
-        const variantConfig = variants.map(v => ({ key: v.key, step: v.step, offset: v.offset }));
-        alignmentProcessor = alignmentClass(width, height, Number(document.querySelector('#detect-scale').value), JSON.stringify(variantConfig), createMaximum, document.querySelector('#mask-sky').checked, transformModel, useCustomMatchArea ? JSON.stringify(matchAreaSelection) : 'null');
-      }
+      const variantConfig = variants.map(v => ({ key: v.key, step: v.step, offset: v.offset }));
+      alignmentProcessor = alignmentClass(width, height, Number(document.querySelector('#detect-scale').value), JSON.stringify(variantConfig), createMaximum, document.querySelector('#mask-sky').checked, transformModel, useCustomMatchArea ? JSON.stringify(matchAreaSelection) : 'null');
     }
     const livePreview = document.querySelector('#live-preview').checked;
     let lastPreviewAt = 0;
@@ -1025,11 +654,10 @@ async function generateProjection() {
         sample.draw(context, 0, 0, width, height);
         const source = context.getImageData(0, 0, width, height).data;
         if (stabilize) {
-          const outcome = alignmentProcessor.process_frame(source, index, useTraceComposite);
+          const outcome = alignmentProcessor.process_frame(source, index);
           if (index < 3) debug('Alignment estimate', `frame=${index + 1}\nresult=${outcome}`);
           variants.forEach(v => { if (index >= v.offset && (index-v.offset)%v.step===0) v.first=false; });
         } else {
-          if (useTraceComposite) alignmentProcessor.process_trace_frame(source, index);
           for (const v of variants) {
             if (index < v.offset || (index - v.offset) % v.step !== 0) continue;
             if (v.first) {
@@ -1118,67 +746,18 @@ async function generateProjection() {
       const save=document.createElement('button');save.className='secondary save-image';save.textContent='Save image';save.addEventListener('click',()=>{const a=document.createElement('a');a.href=url;const modeSuffix=createMaximum?`-${v.projectionKind}`:'';a.download=`projection-${v.step}-offset-${v.offset}${modeSuffix}${v.color?'-colour':''}.png`;a.click();});article.append(save);group.append(article);
       setProgress(99, `Built ${resultImages.querySelectorAll('article').length} of ${outputVariants.length} projection images…`);
     }
-    if (useTraceComposite) {
-      const traceGroup = document.createElement('section');
-      traceGroup.className = 'projection-group';
-      traceGroup.dataset.group = 'SELECTED MOTION TRACES';
-      const traceHeading = document.createElement('h3');
-      traceHeading.textContent = 'SELECTED MOTION TRACES';
-      traceGroup.append(traceHeading);
-      const traceModes = includeColorProjection ? [{ color: false, suffix: 'mono' }, { color: true, suffix: 'colour' }] : [{ color: false, suffix: 'mono' }];
-      for (const traceMode of traceModes) {
-        const tracePixels = alignmentProcessor.get_trace_composite(traceMode.color);
-        const traceImage = context.createImageData(width, height);
-        traceImage.data.set(tracePixels.toJs());
-        tracePixels.destroy();
-        frameCanvas.width = width;
-        frameCanvas.height = height;
-        context.putImageData(traceImage, 0, 0);
-        const blob = await new Promise(resolve => frameCanvas.toBlob(resolve, 'image/png'));
-        const url = URL.createObjectURL(blob);
-        outputUrls.push(url);
-        const article = document.createElement('article');
-        if (traceModes.length > 1) {
-          const label = document.createElement('h4');
-          label.textContent = traceMode.color ? 'Colour copy' : 'Grayscale copy';
-          article.append(label);
-        }
-        const wrap = document.createElement('div');
-        wrap.className = 'image-wrap';
-        const image = document.createElement('img');
-        image.src = url;
-        image.width = width;
-        image.height = height;
-        image.alt = `Selected motion traces composited on the ${traceBackgroundMode.value === 'first' ? 'selected-range first-frame' : 'median'} background`;
-        wrap.append(image);
-        article.append(wrap);
-        const save = document.createElement('button');
-        save.className = 'secondary save-image';
-        save.textContent = 'Save image';
-        save.addEventListener('click', () => {
-          const anchor = document.createElement('a');
-          anchor.href = url;
-          anchor.download = `projection-selected-motion-traces-${traceMode.suffix}.png`;
-          anchor.click();
-        });
-        article.append(save);
-        traceGroup.append(article);
-      }
-      resultImages.append(traceGroup);
-    }
     const transformLabel = transformModel === 'rigid' ? 'Rigid transform' : 'Uniform-scale transform';
     const rangeSummary = useTimeRange ? ` from ${rangeStartSeconds.toFixed(2)} to ${rangeEndSeconds.toFixed(2)} seconds` : '';
     const matchingAreaSummary = useCustomMatchArea ? ' Feature matching used the selected lasso polygon.' : '';
     const projectionSummary = createMaximum ? ' Minimum and maximum projections were both created.' : '';
-    const traceSummary = useTraceComposite ? ` ${selectedTraceIds.size} selected motion traces were copied onto the ${traceBackgroundMode.value === 'first' ? 'selected-range first-frame' : 'median clean-frame'} background.` : '';
     resultSummary.textContent = stabilize
-      ? `Full projection includes all ${index} decoded frames${rangeSummary}. ${transformLabel} was applied to ${alignmentProcessor.aligned_count} frames; the reference frame and ${alignmentProcessor.unmatched_count} unmatched frames were included without a warp.${matchingAreaSummary}${projectionSummary}${traceSummary}`
-      : `Full projection includes all ${index} decoded frames${rangeSummary}.${projectionSummary}${traceSummary}`;
+      ? `Full projection includes all ${index} decoded frames${rangeSummary}. ${transformLabel} was applied to ${alignmentProcessor.aligned_count} frames; the reference frame and ${alignmentProcessor.unmatched_count} unmatched frames were included without a warp.${matchingAreaSummary}${projectionSummary}`
+      : `Full projection includes all ${index} decoded frames${rangeSummary}.${projectionSummary}`;
     resultPanel.hidden=false; previewPanel.hidden=true;
     setProgress(100, `Projections ready. Processed all ${index} decoded source frames${stabilize ? `; aligned ${alignmentProcessor.aligned_count}, left ${alignmentProcessor.unmatched_count} unwarped` : ''}.`);
   } catch (error) { console.error(error); debug('ERROR', `${error?.name || 'Error'}: ${error?.message || error}`); errorBox.textContent = `Processing stopped: ${error?.message || 'the video could not be decoded.'}`; errorBox.hidden = false; }
   finally {
-    if (!useTraceComposite) alignmentProcessor?.destroy();
+    alignmentProcessor?.destroy();
     await decodingInput?.dispose?.();
     progressPanel.hidden = true;
     fileInput.disabled = false;

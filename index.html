@@ -12,11 +12,11 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
     </script>
-    <link rel="stylesheet" href="styles.css?v=P4V10" />
+    <link rel="stylesheet" href="styles.css?v=P4V11" />
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">P4V10</span>
+      <span class="build-id" aria-label="Build version">P4V11</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device. Keep this tab open and visible during projection generation.</p>
@@ -103,55 +103,19 @@
         </div>
 
         <div class="beta-feature">
-          <label><input id="enable-trace-composite" type="checkbox" /> Composite selected motion traces</label>
-          <p class="options-note">Scans every frame at a smaller review size, shows the detected difference regions frame by frame, and copies selected trace pixels onto a fixed background. This tool only runs when selected.</p>
-          <p class="options-note">For long videos, set Start and end time to the flight section first. Trace review scans every frame in that range.</p>
-          <div id="trace-controls" hidden>
-            <div class="trace-settings">
-              <label for="trace-background-mode">Background image</label>
-              <select id="trace-background-mode">
-                <option value="first" selected>First frame in selected range</option>
-                <option value="median">Median of clean frames</option>
-              </select>
-              <div id="trace-background-sample-controls" hidden>
-                <label for="trace-sample-count">Clean reference frames</label>
-                <input id="trace-sample-count" type="number" min="3" max="15" step="2" value="5" />
-                <p class="options-note">The app samples the selected time range and uses the frames with the least detected change.</p>
+          <label><input id="enable-frame-difference-viewer" type="checkbox" /> Frame-to-frame difference viewer (temporary)</label>
+          <p class="options-note">Shows the absolute grayscale difference between each frame and the next. Use Previous, Next, or the slider to step through pairs. Uses the Start and end time range above when selected; otherwise it uses the full video. Camera movement also appears as a difference.</p>
+          <div id="frame-difference-controls" hidden>
+            <button id="load-frame-differences" class="secondary beta-button" type="button" disabled>Load frame pairs</button>
+            <p id="frame-difference-status" class="options-note" role="status">Choose a video first.</p>
+            <div id="frame-difference-viewer" hidden>
+              <label for="frame-difference-slider">Difference image <output id="frame-difference-label">—</output></label>
+              <input id="frame-difference-slider" class="difference-frame-slider" type="range" min="0" max="0" value="0" disabled />
+              <div class="beta-actions difference-frame-actions">
+                <button id="previous-frame-difference" class="secondary beta-button" type="button" disabled>Previous</button>
+                <button id="next-frame-difference" class="secondary beta-button" type="button" disabled>Next</button>
               </div>
-              <label for="trace-detect-scale">Review scan size</label>
-              <select id="trace-detect-scale">
-                <option value="480" selected>Fast · up to 480 px</option>
-                <option value="720">Detailed · up to 720 px</option>
-                <option value="0">Full source size · slowest</option>
-              </select>
-              <p class="options-note">Review frames are transferred and aligned at this size. Full-resolution pixels are used when building the selected composite. Feature detection detail above still applies during the scan.</p>
-              <label for="trace-sensitivity">Difference sensitivity</label>
-              <select id="trace-sensitivity">
-                <option value="12">High · keeps weaker differences</option>
-                <option value="18" selected>Balanced</option>
-                <option value="28">Low · fewer background changes</option>
-              </select>
-            </div>
-            <button id="review-motion-traces" class="secondary beta-button" type="button" disabled>Find traces to review</button>
-            <p id="trace-review-status" class="options-note" role="status">Choose a video first.</p>
-            <div id="trace-review" hidden>
-              <p class="options-note">Scrub through the difference preview to see what was detected in each frame. Click a highlighted region, path, or row to select its candidate. Scores are ranking hints only; merge fragments that belong to one flight.</p>
-              <label for="trace-review-frame">Review frame <output id="trace-review-frame-label">—</output></label>
-              <input id="trace-review-frame" class="trace-frame-slider" type="range" min="0" max="0" value="0" disabled />
-              <canvas id="trace-review-canvas" aria-label="Background image with selectable motion traces"></canvas>
-              <div class="trace-filter">
-                <label for="trace-quality-filter">Show candidate ranking score at least <span id="trace-quality-value">0</span></label>
-                <input id="trace-quality-filter" type="range" min="0" max="100" value="0" />
-                <p class="options-note">The score ranks candidates by persistence and path consistency. It does not decide whether a trace is a bird.</p>
-              </div>
-              <div class="beta-actions">
-                <button id="merge-selected-traces" class="secondary beta-button" type="button" disabled>Merge selected fragments</button>
-                <button id="split-selected-traces" class="secondary beta-button" type="button" disabled>Split selected group</button>
-                <button id="clear-selected-traces" class="secondary beta-button" type="button">Clear selection</button>
-              </div>
-              <p id="trace-selection-status" class="options-note" role="status"></p>
-              <div id="trace-list" class="trace-list" aria-label="Trace metadata and selection"></div>
-              <button id="show-more-traces" class="secondary beta-button" type="button" hidden>Show more candidates</button>
+              <canvas id="frame-difference-canvas" aria-label="Monochrome absolute difference between two consecutive video frames"></canvas>
             </div>
           </div>
         </div>
@@ -198,6 +162,6 @@
       <canvas id="frame-canvas" hidden></canvas>
     </main>
     <script src="https://cdn.jsdelivr.net/pyodide/v0.28.1/full/pyodide.js"></script>
-    <script src="app.js?v=P4V10"></script>
+    <script src="app.js?v=P4V11"></script>
   </body>
 </html>
