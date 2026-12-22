@@ -12,11 +12,11 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
     </script>
-    <link rel="stylesheet" href="styles.css?v=N8L4" />
+    <link rel="stylesheet" href="styles.css?v=P4V7" />
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">N8L4</span>
+      <span class="build-id" aria-label="Build version">P4V7</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device. Keep this tab open and visible during projection generation.</p>
@@ -101,6 +101,48 @@
             </div>
           </div>
         </div>
+
+        <div class="beta-feature">
+          <label><input id="enable-trace-composite" type="checkbox" /> Composite selected motion traces</label>
+          <p class="options-note">Detects changed regions, links them into moving traces, and copies selected source pixels onto a fixed background. Review and select whole traces before generating.</p>
+          <p class="options-note">For long videos, set Start and end time to the flight section first. Trace review scans every frame in that range.</p>
+          <div id="trace-controls" hidden>
+            <div class="trace-settings">
+              <label for="trace-background-mode">Background image</label>
+              <select id="trace-background-mode">
+                <option value="first" selected>First frame in selected range</option>
+                <option value="median">Median of clean frames</option>
+              </select>
+              <div id="trace-background-sample-controls" hidden>
+                <label for="trace-sample-count">Clean reference frames</label>
+                <input id="trace-sample-count" type="number" min="3" max="15" step="2" value="5" />
+                <p class="options-note">The app samples the selected time range and uses the frames with the least detected change.</p>
+              </div>
+              <label for="trace-sensitivity">Difference sensitivity</label>
+              <select id="trace-sensitivity">
+                <option value="12">High · keeps weaker differences</option>
+                <option value="18" selected>Balanced</option>
+                <option value="28">Low · fewer background changes</option>
+              </select>
+            </div>
+            <button id="review-motion-traces" class="secondary beta-button" type="button" disabled>Find traces to review</button>
+            <p id="trace-review-status" class="options-note" role="status">Choose a video first.</p>
+            <div id="trace-review" hidden>
+              <p class="options-note">Each coloured path represents one linked trace. Click a path or its row to select the whole trace for compositing.</p>
+              <canvas id="trace-review-canvas" aria-label="Background image with selectable motion traces"></canvas>
+              <div class="trace-filter">
+                <label for="trace-quality-filter">Show traces with smoothness at least <span id="trace-quality-value">35</span></label>
+                <input id="trace-quality-filter" type="range" min="0" max="100" value="35" />
+              </div>
+              <div class="beta-actions">
+                <button id="select-visible-traces" class="secondary beta-button" type="button">Select visible traces</button>
+                <button id="clear-selected-traces" class="secondary beta-button" type="button">Clear selection</button>
+              </div>
+              <p id="trace-selection-status" class="options-note" role="status"></p>
+              <div id="trace-list" class="trace-list" aria-label="Trace metadata and selection"></div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="card usage-card" aria-labelledby="usage-heading">
@@ -144,6 +186,6 @@
       <canvas id="frame-canvas" hidden></canvas>
     </main>
     <script src="https://cdn.jsdelivr.net/pyodide/v0.28.1/full/pyodide.js"></script>
-    <script src="app.js?v=N8L4"></script>
+    <script src="app.js?v=P4V7"></script>
   </body>
 </html>
