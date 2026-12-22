@@ -37,6 +37,8 @@ button { min-height:50px; border:0; border-radius:13px; padding:0 18px; font:inh
 #review-motion-traces { margin-left:26px; }
 #trace-review:not([hidden]) { margin:12px 0 0 26px; }
 #trace-review-canvas { display:block; width:100%; height:auto; max-height:58vh; border:1px solid var(--line); border-radius:10px; background:#e9efea; cursor:pointer; touch-action:manipulation; }
+.trace-frame-slider { display:block; width:100%; margin:5px 0 10px; accent-color:var(--accent-dark); }
+#trace-review-frame-label { color:var(--muted); font-size:.82rem; font-weight:500; }
 .trace-filter { display:grid; gap:5px; margin-top:12px; color:var(--muted); font-size:.82rem; }
 .trace-filter label { font-weight:700; }
 .trace-filter input { width:100%; accent-color:var(--accent-dark); }

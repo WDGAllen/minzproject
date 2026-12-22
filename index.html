@@ -12,11 +12,11 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
     </script>
-    <link rel="stylesheet" href="styles.css?v=P4V9" />
+    <link rel="stylesheet" href="styles.css?v=P4V10" />
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">P4V9</span>
+      <span class="build-id" aria-label="Build version">P4V10</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device. Keep this tab open and visible during projection generation.</p>
@@ -104,7 +104,7 @@
 
         <div class="beta-feature">
           <label><input id="enable-trace-composite" type="checkbox" /> Composite selected motion traces</label>
-          <p class="options-note">Detects changed regions, links them into moving traces, and copies selected source pixels onto a fixed background. Review and select whole traces before generating.</p>
+          <p class="options-note">Scans every frame at a smaller review size, shows the detected difference regions frame by frame, and copies selected trace pixels onto a fixed background. This tool only runs when selected.</p>
           <p class="options-note">For long videos, set Start and end time to the flight section first. Trace review scans every frame in that range.</p>
           <div id="trace-controls" hidden>
             <div class="trace-settings">
@@ -118,13 +118,13 @@
                 <input id="trace-sample-count" type="number" min="3" max="15" step="2" value="5" />
                 <p class="options-note">The app samples the selected time range and uses the frames with the least detected change.</p>
               </div>
-              <label for="trace-detect-scale">Trace search detail</label>
+              <label for="trace-detect-scale">Review scan size</label>
               <select id="trace-detect-scale">
-                <option value="0.5" selected>Balanced · 50% (faster)</option>
-                <option value="0.7">Detailed · 70% (smaller birds)</option>
-                <option value="1">Full size · 100% (slowest)</option>
+                <option value="480" selected>Fast · up to 480 px</option>
+                <option value="720">Detailed · up to 720 px</option>
+                <option value="0">Full source size · slowest</option>
               </select>
-              <p class="options-note">Searches at reduced size for speed, then rebuilds selected bird masks from the original pixels during generation.</p>
+              <p class="options-note">Review frames are transferred and aligned at this size. Full-resolution pixels are used when building the selected composite. Feature detection detail above still applies during the scan.</p>
               <label for="trace-sensitivity">Difference sensitivity</label>
               <select id="trace-sensitivity">
                 <option value="12">High · keeps weaker differences</option>
@@ -135,18 +135,23 @@
             <button id="review-motion-traces" class="secondary beta-button" type="button" disabled>Find traces to review</button>
             <p id="trace-review-status" class="options-note" role="status">Choose a video first.</p>
             <div id="trace-review" hidden>
-              <p class="options-note">Each coloured path represents one linked trace. Click a path or its row to select the whole trace for compositing.</p>
+              <p class="options-note">Scrub through the difference preview to see what was detected in each frame. Click a highlighted region, path, or row to select its candidate. Scores are ranking hints only; merge fragments that belong to one flight.</p>
+              <label for="trace-review-frame">Review frame <output id="trace-review-frame-label">—</output></label>
+              <input id="trace-review-frame" class="trace-frame-slider" type="range" min="0" max="0" value="0" disabled />
               <canvas id="trace-review-canvas" aria-label="Background image with selectable motion traces"></canvas>
               <div class="trace-filter">
-                <label for="trace-quality-filter">Show traces with smoothness at least <span id="trace-quality-value">35</span></label>
-                <input id="trace-quality-filter" type="range" min="0" max="100" value="35" />
+                <label for="trace-quality-filter">Show candidate ranking score at least <span id="trace-quality-value">0</span></label>
+                <input id="trace-quality-filter" type="range" min="0" max="100" value="0" />
+                <p class="options-note">The score ranks candidates by persistence and path consistency. It does not decide whether a trace is a bird.</p>
               </div>
               <div class="beta-actions">
-                <button id="select-visible-traces" class="secondary beta-button" type="button">Select visible traces</button>
+                <button id="merge-selected-traces" class="secondary beta-button" type="button" disabled>Merge selected fragments</button>
+                <button id="split-selected-traces" class="secondary beta-button" type="button" disabled>Split selected group</button>
                 <button id="clear-selected-traces" class="secondary beta-button" type="button">Clear selection</button>
               </div>
               <p id="trace-selection-status" class="options-note" role="status"></p>
               <div id="trace-list" class="trace-list" aria-label="Trace metadata and selection"></div>
+              <button id="show-more-traces" class="secondary beta-button" type="button" hidden>Show more candidates</button>
             </div>
           </div>
         </div>
@@ -193,6 +198,6 @@
       <canvas id="frame-canvas" hidden></canvas>
     </main>
     <script src="https://cdn.jsdelivr.net/pyodide/v0.28.1/full/pyodide.js"></script>
-    <script src="app.js?v=P4V9"></script>
+    <script src="app.js?v=P4V10"></script>
   </body>
 </html>

@@ -47,6 +47,10 @@ class AlignedProjection:
         )
         self.trace_search_background = None
         self.trace_search_noise = None
+        self.trace_orb = None
+        self.trace_matcher = None
+        self.trace_reference_kp = None
+        self.trace_reference_desc = None
         self.trace_detection_records = array("I")
         self.trace_frame_detection_ranges = []
         self.trace_selected_regions = []
@@ -197,11 +201,97 @@ class AlignedProjection:
         pixels = np.asarray(js_pixels.to_py(), dtype=np.uint8).reshape((self.height, self.width, 4))
         return cv2.cvtColor(pixels[:, :, :3], cv2.COLOR_RGB2BGR)
 
+    def _to_trace_bgr(self, js_pixels):
+        trace_width, trace_height = self.trace_search_size
+        pixels = np.asarray(js_pixels.to_py(), dtype=np.uint8).reshape((trace_height, trace_width, 4))
+        return cv2.cvtColor(pixels[:, :, :3], cv2.COLOR_RGB2BGR)
+
+    def _full_to_trace_matrix(self, matrix):
+        scale_x = self.trace_search_size[0] / self.width
+        scale_y = self.trace_search_size[1] / self.height
+        return np.array([
+            [matrix[0, 0], matrix[0, 1] * scale_x / scale_y, matrix[0, 2] * scale_x],
+            [matrix[1, 0] * scale_y / scale_x, matrix[1, 1], matrix[1, 2] * scale_y],
+        ], dtype=np.float32)
+
+    def _prepare_trace_reference(self):
+        self.trace_orb = cv2.ORB_create(nfeatures=900, scaleFactor=1.2, nlevels=8)
+        self.trace_matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+        trace_width, trace_height = self.trace_search_size
+        reference = cv2.resize(self.trace_first, (trace_width, trace_height), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY)
+        feature = cv2.resize(gray, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
+        self.trace_reference_kp, self.trace_reference_desc = self.trace_orb.detectAndCompute(
+            feature, self._match_mask(feature),
+        )
+
+    def _align_trace_small(self, bgr, frame_index):
+        frame_index = int(frame_index)
+        if frame_index == 0:
+            self.trace_frame_transforms[0] = np.array([[1, 0, 0], [0, 1, 0]], dtype=np.float32)
+            return bgr, "reference"
+
+        trace_width, trace_height = self.trace_search_size
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        feature = cv2.resize(gray, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
+        keypoints, descriptors = self.trace_orb.detectAndCompute(feature, self._match_mask(feature))
+        matrix = None
+        if descriptors is not None and self.trace_reference_desc is not None:
+            matches = sorted(self.trace_matcher.match(descriptors, self.trace_reference_desc), key=lambda match: match.distance)
+            matches = matches[: min(500, len(matches))]
+            if len(matches) >= 8:
+                scale_x = (trace_width / self.width) * self.scale
+                scale_y = (trace_height / self.height) * self.scale
+                source = np.float32([keypoints[m.queryIdx].pt for m in matches])
+                target = np.float32([self.trace_reference_kp[m.trainIdx].pt for m in matches])
+                source[:, 0] /= scale_x
+                source[:, 1] /= scale_y
+                target[:, 0] /= scale_x
+                target[:, 1] /= scale_y
+                ransac_threshold = max(3.0, 1.5 / min(scale_x, scale_y))
+                similarity, inliers = cv2.estimateAffinePartial2D(
+                    source, target, method=cv2.RANSAC, ransacReprojThreshold=ransac_threshold,
+                    maxIters=800, confidence=0.99, refineIters=5,
+                )
+                inlier_count = int(inliers.sum()) if inliers is not None else 0
+                matrix = similarity
+                if similarity is not None:
+                    scale = float(np.hypot(similarity[0, 0], similarity[1, 0]))
+                    angle = float(np.degrees(np.arctan2(similarity[1, 0], similarity[0, 0])))
+                    good = inlier_count >= 6 and inlier_count / len(matches) >= 0.2
+                    good = good and abs(similarity[0, 2]) <= self.width * 0.08 and abs(similarity[1, 2]) <= self.height * 0.08
+                    good = good and 0.92 <= scale <= 1.08 and abs(angle) <= 8
+                    if good and self.transform_model == "rigid":
+                        inlier_mask = inliers.ravel().astype(bool) if inliers is not None else np.zeros(len(source), dtype=bool)
+                        rigid = self._estimate_rigid_transform(source[inlier_mask], target[inlier_mask])
+                        if rigid is None:
+                            good = False
+                        else:
+                            residuals = np.linalg.norm(source[inlier_mask] @ rigid[:, :2].T + rigid[:, 2] - target[inlier_mask], axis=1)
+                            good = float(np.median(residuals)) <= ransac_threshold * 1.5
+                            if good:
+                                matrix = rigid
+                    if not good:
+                        matrix = None
+
+        if matrix is None:
+            self.trace_frame_transforms[frame_index] = None
+            self.unmatched_count += 1
+            return bgr, "unmatched"
+
+        self.trace_frame_transforms[frame_index] = matrix.astype(np.float32).copy()
+        aligned = cv2.warpAffine(
+            bgr, self._full_to_trace_matrix(matrix), (trace_width, trace_height),
+            flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255),
+        )
+        self.aligned_count += 1
+        return aligned, "aligned"
+
     def initialize_trace_background(self, js_pixels, mode, sample_count, sensitivity, search_scale):
         self.trace_background_mode = "median" if str(mode) == "median" else "first"
         self.trace_background_count = max(3, min(15, int(sample_count)))
         self.trace_threshold = max(8, min(48, int(sensitivity)))
-        self.trace_search_scale = max(0.35, min(1.0, float(search_scale)))
+        self.trace_search_scale = max(0.01, min(1.0, float(search_scale)))
         self.trace_search_size = (
             max(1, int(round(self.width * self.trace_search_scale))),
             max(1, int(round(self.height * self.trace_search_scale))),
@@ -251,12 +341,14 @@ class AlignedProjection:
         self.trace_search_noise = cv2.resize(
             self.trace_noise, self.trace_search_size, interpolation=cv2.INTER_AREA,
         )
+        self._prepare_trace_reference()
         self._reset_trace_tracks()
         return used_count
 
     def _reset_trace_tracks(self):
         self.trace_tracks = {}
         self.trace_next_id = 1
+        self.trace_active_track_ids = set()
         self.trace_detection_records = array("I")
         self.trace_frame_detection_ranges = []
         self.trace_selected_regions = []
@@ -372,8 +464,9 @@ class AlignedProjection:
     def _process_trace_aligned(self, aligned, frame_index):
         components, _ = self._trace_components(aligned)
         active = [
-            track for track in self.trace_tracks.values()
-            if 0 < frame_index - track["last_frame"] <= 2
+            self.trace_tracks[trace_id] for trace_id in self.trace_active_track_ids
+            if trace_id in self.trace_tracks
+            and 0 < frame_index - self.trace_tracks[trace_id]["last_frame"] <= 2
         ]
         pairs = []
         for track in active:
@@ -391,6 +484,7 @@ class AlignedProjection:
         assigned_tracks = set()
         assigned_components = set()
         assignment = {}
+        next_active_track_ids = set()
         for _, trace_id, component_index in pairs:
             if trace_id in assigned_tracks or component_index in assigned_components:
                 continue
@@ -400,11 +494,17 @@ class AlignedProjection:
             track = self.trace_tracks[trace_id]
             self._append_trace_point(track, frame_index, component)
             assignment[component_index] = trace_id
+            next_active_track_ids.add(trace_id)
+        for track in active:
+            if track["id"] not in assigned_tracks and frame_index - track["last_frame"] < 2:
+                next_active_track_ids.add(track["id"])
         for component_index, component in enumerate(components):
             if component_index in assigned_components:
                 continue
             track = self._new_trace(frame_index, component)
             assignment[component_index] = track["id"]
+            next_active_track_ids.add(track["id"])
+        self.trace_active_track_ids = next_active_track_ids
         record_start = len(self.trace_detection_records) // 7
         for component_index, trace_id in assignment.items():
             component = components[component_index]
@@ -422,10 +522,28 @@ class AlignedProjection:
             self.trace_frame_detection_ranges[frame_index] = (record_start, record_end)
 
     def analyze_trace_frame(self, js_pixels, frame_index):
-        aligned, outcome = self._align_bgr(self._to_bgr(js_pixels), int(frame_index))
-        search_aligned = cv2.resize(aligned, self.trace_search_size, interpolation=cv2.INTER_AREA)
-        self._process_trace_aligned(search_aligned, int(frame_index))
+        aligned, outcome = self._align_trace_small(self._to_trace_bgr(js_pixels), int(frame_index))
+        self._process_trace_aligned(aligned, int(frame_index))
         return outcome
+
+    def get_trace_difference_overlay(self, js_pixels, frame_index):
+        bgr = self._to_trace_bgr(js_pixels)
+        matrix = self.trace_frame_transforms.get(int(frame_index))
+        if matrix is not None and int(frame_index) != 0:
+            bgr = cv2.warpAffine(
+                bgr, self._full_to_trace_matrix(matrix), self.trace_search_size,
+                flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255),
+            )
+        difference = np.max(
+            np.abs(bgr.astype(np.int16) - self.trace_search_background.astype(np.int16)), axis=2,
+        )
+        high = np.maximum(self.trace_threshold, 8 + self.trace_search_noise.astype(np.float32) * 2.5)
+        low = np.maximum(5, high * 0.58)
+        mask = (difference >= low).astype(np.uint8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), dtype=np.uint8))
+        overlay = np.zeros((mask.shape[0], mask.shape[1], 4), dtype=np.uint8)
+        overlay[mask > 0] = (42, 178, 246, 175)
+        return overlay.ravel()
 
     def set_selected_traces(self, selected_json):
         self.trace_selected = set(int(value) for value in json.loads(str(selected_json)))
@@ -446,6 +564,25 @@ class AlignedProjection:
                 seed_y = records[offset + 6]
                 if trace_id in self.trace_selected:
                     frame_regions.append((x, y, width, height, seed_x, seed_y))
+
+    def get_trace_candidate_at(self, frame_index, normalized_x, normalized_y):
+        frame_index = int(frame_index)
+        if not 0 <= frame_index < len(self.trace_frame_detection_ranges):
+            return -1
+        x = float(normalized_x) * self.width
+        y = float(normalized_y) * self.height
+        start, end = self.trace_frame_detection_ranges[frame_index]
+        candidates = []
+        records = self.trace_detection_records
+        for record_index in range(start, end):
+            offset = record_index * 7
+            left = records[offset + 1]
+            top = records[offset + 2]
+            width = records[offset + 3]
+            height = records[offset + 4]
+            if left <= x <= left + width and top <= y <= top + height:
+                candidates.append((width * height, records[offset]))
+        return int(min(candidates)[1]) if candidates else -1
 
     def _composite_saved_trace_regions(self, aligned, frame_index):
         if self.trace_output is None or frame_index >= len(self.trace_selected_regions):
@@ -494,8 +631,6 @@ class AlignedProjection:
     def get_trace_review_json(self):
         traces = []
         for track in self.trace_tracks.values():
-            if track["count"] < 2:
-                continue
             span = track["last_frame"] - track["first_frame"] + 1
             continuity = min(1.0, track["count"] / max(1, span))
             if track["turn_count"]:
@@ -525,7 +660,7 @@ class AlignedProjection:
                     for x, y in track["points"]
                 ],
             })
-        traces.sort(key=lambda trace: (-trace["smoothness"], -trace["detections"], trace["id"]))
+        traces.sort(key=lambda trace: (-trace["detections"], -trace["smoothness"], trace["id"]))
         return json.dumps(traces)
 
     def get_trace_background_rgba(self):
