@@ -1,4 +1,4 @@
-const BUILD_ID = 'P4V8';
+const BUILD_ID = 'P4V9';
 const fileInput = document.querySelector('#video-file');
 const fileName = document.querySelector('#file-name');
 const generateButton = document.querySelector('#generate');
@@ -40,6 +40,7 @@ const traceControls = document.querySelector('#trace-controls');
 const traceBackgroundMode = document.querySelector('#trace-background-mode');
 const traceBackgroundSampleControls = document.querySelector('#trace-background-sample-controls');
 const traceSampleCount = document.querySelector('#trace-sample-count');
+const traceDetectionScale = document.querySelector('#trace-detect-scale');
 const traceSensitivity = document.querySelector('#trace-sensitivity');
 const reviewMotionTracesButton = document.querySelector('#review-motion-traces');
 const traceReviewStatus = document.querySelector('#trace-review-status');
@@ -394,6 +395,7 @@ function traceConfigKey() {
     variants: buildProjectionVariants().map(({ key, step, offset }) => ({ key, step, offset })),
     background: traceBackgroundMode.value,
     sampleCount: traceSampleCount.value,
+    traceScale: traceDetectionScale.value,
     sensitivity: traceSensitivity.value,
   });
 }
@@ -427,7 +429,7 @@ function invalidateTraceReview() {
 
 function setTraceAnalysisLock(locked) {
   const controls = [
-    fileInput, traceCompositeToggle, traceBackgroundMode, traceSampleCount, traceSensitivity,
+    fileInput, traceCompositeToggle, traceBackgroundMode, traceSampleCount, traceDetectionScale, traceSensitivity,
     limitTimeRangeToggle, rangeStartInput, rangeEndInput, stabilizationToggle,
     customMatchAreaToggle, openMatchAreaPickerButton, document.querySelector('#clear-match-area'),
     document.querySelector('#detect-scale'), document.querySelector('#transform-model'), document.querySelector('#mask-sky'),
@@ -599,7 +601,7 @@ async function analyzeMotionTraces() {
     }
     if (!firstSample) throw new Error('Could not decode the first frame in this time range.');
     firstSample.draw(context, 0, 0, width, height);
-    processor.initialize_trace_background(context.getImageData(0, 0, width, height).data, traceBackgroundMode.value, Number(traceSampleCount.value), Number(traceSensitivity.value));
+    processor.initialize_trace_background(context.getImageData(0, 0, width, height).data, traceBackgroundMode.value, Number(traceSampleCount.value), Number(traceSensitivity.value), Number(traceDetectionScale.value));
     firstSample.close();
     firstSample = null;
 
@@ -701,6 +703,7 @@ traceBackgroundMode.addEventListener('change', () => {
   invalidateTraceReview();
 });
 traceSampleCount.addEventListener('input', invalidateTraceReview);
+traceDetectionScale.addEventListener('change', invalidateTraceReview);
 traceSensitivity.addEventListener('change', invalidateTraceReview);
 traceQualityFilter.addEventListener('input', updateTraceReview);
 reviewMotionTracesButton.addEventListener('click', analyzeMotionTraces);

@@ -12,11 +12,11 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
     </script>
-    <link rel="stylesheet" href="styles.css?v=P4V8" />
+    <link rel="stylesheet" href="styles.css?v=P4V9" />
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">P4V8</span>
+      <span class="build-id" aria-label="Build version">P4V9</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device. Keep this tab open and visible during projection generation.</p>
@@ -118,6 +118,13 @@
                 <input id="trace-sample-count" type="number" min="3" max="15" step="2" value="5" />
                 <p class="options-note">The app samples the selected time range and uses the frames with the least detected change.</p>
               </div>
+              <label for="trace-detect-scale">Trace search detail</label>
+              <select id="trace-detect-scale">
+                <option value="0.5" selected>Balanced · 50% (faster)</option>
+                <option value="0.7">Detailed · 70% (smaller birds)</option>
+                <option value="1">Full size · 100% (slowest)</option>
+              </select>
+              <p class="options-note">Searches at reduced size for speed, then rebuilds selected bird masks from the original pixels during generation.</p>
               <label for="trace-sensitivity">Difference sensitivity</label>
               <select id="trace-sensitivity">
                 <option value="12">High · keeps weaker differences</option>
@@ -186,6 +193,6 @@
       <canvas id="frame-canvas" hidden></canvas>
     </main>
     <script src="https://cdn.jsdelivr.net/pyodide/v0.28.1/full/pyodide.js"></script>
-    <script src="app.js?v=P4V8"></script>
+    <script src="app.js?v=P4V9"></script>
   </body>
 </html>
