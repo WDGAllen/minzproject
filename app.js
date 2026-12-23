@@ -1,4 +1,4 @@
-const BUILD_ID = 'P4V13';
+const BUILD_ID = 'P4V14';
 const fileInput = document.querySelector('#video-file');
 const fileName = document.querySelector('#file-name');
 const generateButton = document.querySelector('#generate');
@@ -55,6 +55,11 @@ const silhouetteCompositeStatus = document.querySelector('#silhouette-composite-
 const silhouetteCompositeResult = document.querySelector('#silhouette-composite-result');
 const silhouetteCompositeCanvas = document.querySelector('#silhouette-composite-canvas');
 const saveSilhouetteCompositeButton = document.querySelector('#save-silhouette-composite');
+const analyzeSilhouetteThresholdCurveButton = document.querySelector('#analyze-silhouette-threshold-curve');
+const thresholdCurvePanel = document.querySelector('#silhouette-threshold-curve-panel');
+const thresholdCurveCanvas = document.querySelector('#silhouette-threshold-curve');
+const thresholdCurveStatus = document.querySelector('#silhouette-threshold-curve-status');
+const thresholdCurveReadout = document.querySelector('#silhouette-threshold-curve-readout');
 
 let selectedFile = null;
 let outputUrls = [];
@@ -74,7 +79,15 @@ let differenceVideoTrackStart = 0;
 let differenceFrameRequest = 0;
 let differenceListRequest = 0;
 let differenceListLoading = false;
+let differenceSegmentStart = 0;
+let differenceSegmentEnd = 0;
+let differenceFrameSourceWidth = 0;
+let differenceFrameSourceHeight = 0;
 let silhouetteBuildRequest = 0;
+let thresholdCurveRequest = 0;
+let thresholdCurveCounts = null;
+let thresholdCurveLoading = false;
+let thresholdCurveDragPointer = null;
 
 function loadMediaRuntime() {
   if (!mediaRuntimePromise) {
@@ -394,7 +407,9 @@ function resetFrameDifferenceViewer() {
   differenceListRequest += 1;
   differenceFrameRequest += 1;
   silhouetteBuildRequest += 1;
+  thresholdCurveRequest += 1;
   differenceListLoading = false;
+  thresholdCurveLoading = false;
   differenceViewerInput?.dispose?.();
   differenceViewerInput = null;
   differenceViewerSink = null;
@@ -408,6 +423,12 @@ function resetFrameDifferenceViewer() {
   nextFrameDifferenceButton.disabled = true;
   loadFrameDifferencesButton.disabled = !selectedFile;
   buildSilhouetteCompositeButton.disabled = true;
+  analyzeSilhouetteThresholdCurveButton.disabled = true;
+  thresholdCurveCounts = null;
+  thresholdCurvePanel.hidden = true;
+  silhouetteThresholdInput.disabled = false;
+  thresholdCurveStatus.textContent = 'Load frame pairs, then calculate the curve.';
+  thresholdCurveReadout.textContent = '';
   silhouetteCompositeResult.hidden = true;
   saveSilhouetteCompositeButton.disabled = true;
   if (differenceViewerToggle.checked || thresholdedSilhouetteToggle.checked) {
@@ -483,6 +504,11 @@ async function renderDifferenceFrame() {
 async function loadFrameDifferences() {
   if (!selectedFile || differenceListLoading) return;
   const requestId = ++differenceListRequest;
+  thresholdCurveRequest += 1;
+  thresholdCurveLoading = false;
+  thresholdCurveCounts = null;
+  thresholdCurvePanel.hidden = true;
+  analyzeSilhouetteThresholdCurveButton.disabled = true;
   differenceListLoading = true;
   loadFrameDifferencesButton.disabled = true;
   frameDifferenceStatus.textContent = 'Opening video and indexing decoded frames…';
@@ -526,6 +552,10 @@ async function loadFrameDifferences() {
     if (requestId !== differenceListRequest) return;
     if (timestamps.length < 2) throw new Error('The selected section needs at least two decoded frames.');
     differenceVideoTrackStart = trackStart;
+    differenceSegmentStart = segmentStart;
+    differenceSegmentEnd = segmentEnd;
+    differenceFrameSourceWidth = width;
+    differenceFrameSourceHeight = height;
     const previewScale = Math.min(1, 1920 / Math.max(width, height));
     frameDifferenceCanvas.width = Math.max(1, Math.round(width * previewScale));
     frameDifferenceCanvas.height = Math.max(1, Math.round(height * previewScale));
@@ -553,6 +583,182 @@ async function loadFrameDifferences() {
     if (requestId === differenceListRequest) {
       differenceListLoading = false;
       loadFrameDifferencesButton.disabled = !selectedFile;
+      buildSilhouetteCompositeButton.disabled = !selectedFile || !thresholdedSilhouetteToggle.checked || differenceFrameTimestamps.length < 2;
+      analyzeSilhouetteThresholdCurveButton.disabled = !selectedFile || !thresholdedSilhouetteToggle.checked || differenceFrameTimestamps.length < 2;
+    }
+  }
+}
+
+function formatThresholdCount(value) {
+  return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+}
+
+function drawSilhouetteThresholdCurve() {
+  if (!thresholdCurveCounts) return;
+  const context = thresholdCurveCanvas.getContext('2d');
+  const width = thresholdCurveCanvas.width;
+  const height = thresholdCurveCanvas.height;
+  const margins = { left: 58, right: 12, top: 12, bottom: 40 };
+  const plotWidth = width - margins.left - margins.right;
+  const plotHeight = height - margins.top - margins.bottom;
+  const maximum = Math.max(1, ...Array.from(thresholdCurveCounts.slice(1)));
+  const threshold = Math.max(1, Math.min(255, Number(silhouetteThresholdInput.value)));
+  const selectedCount = thresholdCurveCounts[threshold];
+  const xFor = value => margins.left + ((value - 1) / 254) * plotWidth;
+  const yFor = value => margins.top + plotHeight - (value / maximum) * plotHeight;
+
+  context.clearRect(0, 0, width, height);
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = '#f7f9f7';
+  context.fillRect(margins.left, margins.top, plotWidth, plotHeight);
+  context.font = '11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+  context.textAlign = 'right';
+  context.textBaseline = 'middle';
+  for (let tick = 0; tick <= 4; tick += 1) {
+    const value = maximum * (1 - tick / 4);
+    const y = yFor(value);
+    context.strokeStyle = '#dce5df';
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(margins.left, y);
+    context.lineTo(width - margins.right, y);
+    context.stroke();
+    context.fillStyle = '#607169';
+    context.fillText(formatThresholdCount(value), margins.left - 7, y);
+  }
+
+  context.strokeStyle = '#a94c21';
+  context.lineWidth = 2.5;
+  context.lineJoin = 'round';
+  context.beginPath();
+  for (let value = 1; value <= 255; value += 1) {
+    const x = xFor(value);
+    const y = yFor(thresholdCurveCounts[value]);
+    if (value === 1) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  }
+  context.stroke();
+
+  const selectedX = xFor(threshold);
+  const selectedY = yFor(selectedCount);
+  context.strokeStyle = '#10231c';
+  context.setLineDash([4, 3]);
+  context.beginPath();
+  context.moveTo(selectedX, margins.top);
+  context.lineTo(selectedX, margins.top + plotHeight);
+  context.stroke();
+  context.setLineDash([]);
+  context.fillStyle = '#10231c';
+  context.beginPath();
+  context.arc(selectedX, selectedY, 4.5, 0, Math.PI * 2);
+  context.fill();
+
+  context.textAlign = 'center';
+  context.textBaseline = 'top';
+  context.fillStyle = '#607169';
+  for (const value of [1, 64, 128, 192, 255]) {
+    context.fillText(String(value), xFor(value), height - margins.bottom + 8);
+  }
+  context.fillText('Threshold', margins.left + plotWidth / 2, height - 15);
+  context.save();
+  context.translate(14, margins.top + plotHeight / 2);
+  context.rotate(-Math.PI / 2);
+  context.fillText('Pixel-pair count', 0, 0);
+  context.restore();
+  thresholdCurveReadout.textContent = 'Threshold ' + threshold + ' keeps ' +
+    formatThresholdCount(selectedCount) + ' pixel-pair samples at the analysis resolution.';
+}
+
+function setThresholdFromCurvePointer(event) {
+  if (!thresholdCurveCounts) return;
+  const bounds = thresholdCurveCanvas.getBoundingClientRect();
+  const plotStart = bounds.left + (58 / thresholdCurveCanvas.width) * bounds.width;
+  const plotEnd = bounds.left + ((thresholdCurveCanvas.width - 12) / thresholdCurveCanvas.width) * bounds.width;
+  if (event.clientX < plotStart || event.clientX > plotEnd) return;
+  const value = Math.max(1, Math.min(255, Math.round(1 + ((event.clientX - plotStart) / (plotEnd - plotStart)) * 254)));
+  if (Number(silhouetteThresholdInput.value) === value) return;
+  silhouetteThresholdInput.value = String(value);
+  silhouetteThresholdInput.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function analyzeSilhouetteThresholdCurve() {
+  if (!selectedFile || !differenceViewerSink || differenceFrameTimestamps.length < 2 || thresholdCurveLoading) return;
+  const requestId = ++thresholdCurveRequest;
+  thresholdCurveLoading = true;
+  thresholdCurveCounts = null;
+  analyzeSilhouetteThresholdCurveButton.disabled = true;
+  loadFrameDifferencesButton.disabled = true;
+  silhouetteThresholdInput.disabled = true;
+  frameDifferenceSlider.disabled = true;
+  previousFrameDifferenceButton.disabled = true;
+  nextFrameDifferenceButton.disabled = true;
+  buildSilhouetteCompositeButton.disabled = true;
+  thresholdCurvePanel.hidden = false;
+  thresholdCurveReadout.textContent = '';
+  thresholdCurveStatus.textContent = 'Analyzing adjacent frame pairs…';
+
+  const analysisScale = Math.min(1, 960 / Math.max(differenceFrameSourceWidth, differenceFrameSourceHeight));
+  const analysisWidth = Math.max(1, Math.round(differenceFrameSourceWidth * analysisScale));
+  const analysisHeight = Math.max(1, Math.round(differenceFrameSourceHeight * analysisScale));
+  const analysisCanvas = document.createElement('canvas');
+  analysisCanvas.width = analysisWidth;
+  analysisCanvas.height = analysisHeight;
+  const analysisContext = analysisCanvas.getContext('2d', { willReadFrequently: true });
+  const histogram = new Float64Array(256);
+  let previousPixels = null;
+  let frameCount = 0;
+
+  try {
+    for await (const sample of differenceViewerSink.samples(differenceSegmentStart, differenceSegmentEnd)) {
+      try {
+        if (requestId !== thresholdCurveRequest) return;
+        sample.draw(analysisContext, 0, 0, analysisWidth, analysisHeight);
+        const currentPixels = analysisContext.getImageData(0, 0, analysisWidth, analysisHeight).data;
+        if (previousPixels) {
+          for (let source = 0; source < currentPixels.length; source += 4) {
+            const previousGray = 0.299 * previousPixels[source] + 0.587 * previousPixels[source + 1] + 0.114 * previousPixels[source + 2];
+            const currentGray = 0.299 * currentPixels[source] + 0.587 * currentPixels[source + 1] + 0.114 * currentPixels[source + 2];
+            histogram[Math.round(Math.abs(currentGray - previousGray))] += 1;
+          }
+        }
+        previousPixels = currentPixels;
+        frameCount += 1;
+      } finally {
+        sample.close?.();
+      }
+      if (frameCount % 8 === 0) {
+        thresholdCurveStatus.textContent = 'Analyzed ' + frameCount + ' of ' + differenceFrameTimestamps.length + ' frames…';
+        await new Promise(requestAnimationFrame);
+        if (requestId !== thresholdCurveRequest) return;
+      }
+    }
+    if (requestId !== thresholdCurveRequest) return;
+    if (frameCount < 2) throw new Error('The selected section needs at least two decoded frames.');
+    const cumulativeCounts = new Float64Array(256);
+    let runningCount = 0;
+    for (let threshold = 255; threshold >= 1; threshold -= 1) {
+      runningCount += histogram[threshold];
+      cumulativeCounts[threshold] = runningCount;
+    }
+    thresholdCurveCounts = cumulativeCounts;
+    drawSilhouetteThresholdCurve();
+    thresholdCurveStatus.textContent = 'Curve covers ' + (frameCount - 1) + ' adjacent frame pairs at ' +
+      analysisWidth + ' × ' + analysisHeight + ' px analysis resolution. Counts include repeated positions across pairs.';
+  } catch (error) {
+    if (requestId === thresholdCurveRequest) {
+      thresholdCurveStatus.textContent = 'Threshold curve stopped: ' + (error?.message || error);
+    }
+  } finally {
+    if (requestId === thresholdCurveRequest) {
+      thresholdCurveLoading = false;
+      loadFrameDifferencesButton.disabled = !selectedFile;
+      analyzeSilhouetteThresholdCurveButton.disabled = !selectedFile || !thresholdedSilhouetteToggle.checked || differenceFrameTimestamps.length < 2;
+      silhouetteThresholdInput.disabled = false;
+      frameDifferenceSlider.disabled = differenceFrameTimestamps.length < 2;
+      const pairIndex = Number(frameDifferenceSlider.value);
+      previousFrameDifferenceButton.disabled = pairIndex <= 0;
+      nextFrameDifferenceButton.disabled = pairIndex >= differenceFrameTimestamps.length - 2;
       buildSilhouetteCompositeButton.disabled = !selectedFile || !thresholdedSilhouetteToggle.checked || differenceFrameTimestamps.length < 2;
     }
   }
@@ -707,10 +913,25 @@ silhouetteThresholdInput.addEventListener('input', () => {
   buildSilhouetteCompositeButton.disabled = !selectedFile || !thresholdedSilhouetteToggle.checked || differenceFrameTimestamps.length < 2;
   if (thresholdedSilhouetteToggle.checked) {
     silhouetteCompositeStatus.textContent = 'Threshold changed. Preview the mask, then rebuild the composite.';
+    drawSilhouetteThresholdCurve();
     renderDifferenceFrame();
   }
 });
 loadFrameDifferencesButton.addEventListener('click', loadFrameDifferences);
+analyzeSilhouetteThresholdCurveButton.addEventListener('click', analyzeSilhouetteThresholdCurve);
+thresholdCurveCanvas.addEventListener('pointerdown', event => {
+  if (!thresholdCurveCounts || thresholdCurveLoading) return;
+  thresholdCurveDragPointer = event.pointerId;
+  thresholdCurveCanvas.setPointerCapture(event.pointerId);
+  setThresholdFromCurvePointer(event);
+});
+thresholdCurveCanvas.addEventListener('pointermove', event => {
+  if (event.pointerId === thresholdCurveDragPointer) setThresholdFromCurvePointer(event);
+});
+thresholdCurveCanvas.addEventListener('pointerup', event => {
+  if (event.pointerId === thresholdCurveDragPointer) thresholdCurveDragPointer = null;
+});
+thresholdCurveCanvas.addEventListener('pointercancel', () => { thresholdCurveDragPointer = null; });
 frameDifferenceSlider.addEventListener('input', () => setDifferenceFrameIndex(frameDifferenceSlider.value));
 previousFrameDifferenceButton.addEventListener('click', () => setDifferenceFrameIndex(Number(frameDifferenceSlider.value) - 1));
 nextFrameDifferenceButton.addEventListener('click', () => setDifferenceFrameIndex(Number(frameDifferenceSlider.value) + 1));

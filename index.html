@@ -12,11 +12,11 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
     </script>
-    <link rel="stylesheet" href="styles.css?v=P4V13" />
+    <link rel="stylesheet" href="styles.css?v=P4V14" />
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">P4V13</span>
+      <span class="build-id" aria-label="Build version">P4V14</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device. Keep this tab open and visible during projection generation.</p>
@@ -110,6 +110,13 @@
           <div id="thresholded-silhouette-controls" hidden>
             <label for="silhouette-threshold">Difference threshold <output id="silhouette-threshold-value">20</output> / 255</label>
             <input id="silhouette-threshold" class="difference-frame-slider" type="range" min="1" max="255" value="20" />
+            <button id="analyze-silhouette-threshold-curve" class="secondary beta-button" type="button" disabled>Calculate threshold curve</button>
+            <p class="options-note">The curve sums threshold-passing pixel comparisons across every adjacent frame pair, so a position can count more than once. It uses a sampled resolution up to 960 pixels on the long edge for speed. A sharp bend can suggest where movement gives way to noise; inspect the mask as well.</p>
+            <div id="silhouette-threshold-curve-panel" hidden>
+              <p id="silhouette-threshold-curve-status" class="options-note" role="status">Load frame pairs, then calculate the curve.</p>
+              <canvas id="silhouette-threshold-curve" width="720" height="280" aria-label="Cumulative count of threshold-selected pixels across adjacent frame pairs, for thresholds from 1 to 255"></canvas>
+              <p id="silhouette-threshold-curve-readout" class="options-note" aria-live="polite"></p>
+            </div>
             <p class="options-note">The pair preview becomes a black-and-white threshold mask. Build uses the first frame in the selected section as the background and keeps the original pixel values from whichever pair frame differs more from that background. Start before the bird appears if possible. Camera movement can still trigger changes.</p>
             <label class="silhouette-output-option"><input id="silhouette-monochrome" type="checkbox" checked /> Monochrome output</label>
             <p class="options-note">Turn this off to preserve source colour.</p>
@@ -177,6 +184,6 @@
       <canvas id="frame-canvas" hidden></canvas>
     </main>
     <script src="https://cdn.jsdelivr.net/pyodide/v0.28.1/full/pyodide.js"></script>
-    <script src="app.js?v=P4V13"></script>
+    <script src="app.js?v=P4V14"></script>
   </body>
 </html>
