@@ -1,4 +1,4 @@
-const BUILD_ID = 'P4V11';
+const BUILD_ID = 'P4V12';
 const fileInput = document.querySelector('#video-file');
 const fileName = document.querySelector('#file-name');
 const generateButton = document.querySelector('#generate');
@@ -387,7 +387,7 @@ function resetFrameDifferenceViewer() {
   differenceViewerInput = null;
   differenceViewerSink = null;
   differenceFrameTimestamps = [];
-  differenceViewer.hidden = true;
+  frameDifferenceViewer.hidden = true;
   frameDifferenceSlider.disabled = true;
   frameDifferenceSlider.max = '0';
   frameDifferenceSlider.value = '0';
