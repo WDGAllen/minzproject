@@ -1,4 +1,4 @@
-const BUILD_ID = 'P4V12';
+const BUILD_ID = 'P4V13';
 const fileInput = document.querySelector('#video-file');
 const fileName = document.querySelector('#file-name');
 const generateButton = document.querySelector('#generate');
@@ -45,6 +45,16 @@ const frameDifferenceSlider = document.querySelector('#frame-difference-slider')
 const frameDifferenceLabel = document.querySelector('#frame-difference-label');
 const previousFrameDifferenceButton = document.querySelector('#previous-frame-difference');
 const nextFrameDifferenceButton = document.querySelector('#next-frame-difference');
+const thresholdedSilhouetteToggle = document.querySelector('#enable-thresholded-silhouette');
+const thresholdedSilhouetteControls = document.querySelector('#thresholded-silhouette-controls');
+const silhouetteThresholdInput = document.querySelector('#silhouette-threshold');
+const silhouetteThresholdValue = document.querySelector('#silhouette-threshold-value');
+const silhouetteMonochromeToggle = document.querySelector('#silhouette-monochrome');
+const buildSilhouetteCompositeButton = document.querySelector('#build-silhouette-composite');
+const silhouetteCompositeStatus = document.querySelector('#silhouette-composite-status');
+const silhouetteCompositeResult = document.querySelector('#silhouette-composite-result');
+const silhouetteCompositeCanvas = document.querySelector('#silhouette-composite-canvas');
+const saveSilhouetteCompositeButton = document.querySelector('#save-silhouette-composite');
 
 let selectedFile = null;
 let outputUrls = [];
@@ -64,6 +74,7 @@ let differenceVideoTrackStart = 0;
 let differenceFrameRequest = 0;
 let differenceListRequest = 0;
 let differenceListLoading = false;
+let silhouetteBuildRequest = 0;
 
 function loadMediaRuntime() {
   if (!mediaRuntimePromise) {
@@ -382,6 +393,7 @@ function updateGenerateButton() {
 function resetFrameDifferenceViewer() {
   differenceListRequest += 1;
   differenceFrameRequest += 1;
+  silhouetteBuildRequest += 1;
   differenceListLoading = false;
   differenceViewerInput?.dispose?.();
   differenceViewerInput = null;
@@ -395,8 +407,14 @@ function resetFrameDifferenceViewer() {
   previousFrameDifferenceButton.disabled = true;
   nextFrameDifferenceButton.disabled = true;
   loadFrameDifferencesButton.disabled = !selectedFile;
-  if (differenceViewerToggle.checked) {
+  buildSilhouetteCompositeButton.disabled = true;
+  silhouetteCompositeResult.hidden = true;
+  saveSilhouetteCompositeButton.disabled = true;
+  if (differenceViewerToggle.checked || thresholdedSilhouetteToggle.checked) {
     frameDifferenceStatus.textContent = selectedFile ? 'Load frame pairs for the current time range.' : 'Choose a video first.';
+  }
+  if (thresholdedSilhouetteToggle.checked) {
+    silhouetteCompositeStatus.textContent = selectedFile ? 'Load frame pairs to preview the threshold.' : 'Choose a video first.';
   }
 }
 
@@ -435,13 +453,16 @@ async function renderDifferenceFrame() {
     const secondPixels = secondContext.getImageData(0, 0, secondCanvas.width, secondCanvas.height).data;
     const resultContext = frameDifferenceCanvas.getContext('2d');
     const result = resultContext.createImageData(frameDifferenceCanvas.width, frameDifferenceCanvas.height);
+    const thresholdMask = thresholdedSilhouetteToggle.checked;
+    const threshold = Number(silhouetteThresholdInput.value);
     for (let source = 0, target = 0; source < firstPixels.length; source += 4, target += 4) {
       const firstGray = 0.299 * firstPixels[source] + 0.587 * firstPixels[source + 1] + 0.114 * firstPixels[source + 2];
       const secondGray = 0.299 * secondPixels[source] + 0.587 * secondPixels[source + 1] + 0.114 * secondPixels[source + 2];
       const difference = Math.round(Math.abs(secondGray - firstGray));
-      result.data[target] = difference;
-      result.data[target + 1] = difference;
-      result.data[target + 2] = difference;
+      const shownValue = thresholdMask ? (difference >= threshold ? 255 : 0) : difference;
+      result.data[target] = shownValue;
+      result.data[target + 1] = shownValue;
+      result.data[target + 2] = shownValue;
       result.data[target + 3] = 255;
     }
     if (requestId === differenceFrameRequest) {
@@ -518,6 +539,10 @@ async function loadFrameDifferences() {
     frameDifferenceViewer.hidden = false;
     frameDifferenceStatus.textContent = timestamps.length + ' frames indexed · ' + (timestamps.length - 1) +
       ' adjacent-frame difference images · ' + startSeconds.toFixed(2) + '–' + endSeconds.toFixed(2) + ' s.';
+    buildSilhouetteCompositeButton.disabled = !thresholdedSilhouetteToggle.checked;
+    if (thresholdedSilhouetteToggle.checked) {
+      silhouetteCompositeStatus.textContent = 'Threshold preview ready. Choose a value, then build the composite.';
+    }
     await renderDifferenceFrame();
   } catch (error) {
     if (requestId === differenceListRequest) {
@@ -528,18 +553,171 @@ async function loadFrameDifferences() {
     if (requestId === differenceListRequest) {
       differenceListLoading = false;
       loadFrameDifferencesButton.disabled = !selectedFile;
+      buildSilhouetteCompositeButton.disabled = !selectedFile || !thresholdedSilhouetteToggle.checked || differenceFrameTimestamps.length < 2;
     }
   }
 }
 
-differenceViewerToggle.addEventListener('change', () => {
-  differenceViewerControls.hidden = !differenceViewerToggle.checked;
+function saveSilhouetteComposite() {
+  const requestId = silhouetteBuildRequest;
+  silhouetteCompositeCanvas.toBlob(blob => {
+    if (!blob || requestId !== silhouetteBuildRequest) {
+      if (!blob && requestId === silhouetteBuildRequest) {
+        silhouetteCompositeStatus.textContent = 'The browser could not create the composite PNG.';
+      }
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'silhouette-composite-threshold-' + silhouetteThresholdInput.value + '.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, 'image/png');
+}
+
+async function buildSilhouetteComposite() {
+  if (!selectedFile || differenceFrameTimestamps.length < 2 || differenceListLoading) return;
+  const requestId = ++silhouetteBuildRequest;
+  const threshold = Number(silhouetteThresholdInput.value);
+  const keepColour = !silhouetteMonochromeToggle.checked;
+  buildSilhouetteCompositeButton.disabled = true;
+  silhouetteCompositeResult.hidden = true;
+  saveSilhouetteCompositeButton.disabled = true;
+  silhouetteCompositeStatus.textContent = 'Decoding the selected section and copying threshold-selected source pixels…';
+  let input = null;
+  try {
+    const { Input, BlobSource, ALL_FORMATS, VideoSampleSink } = await loadMediaRuntime();
+    input = new Input({ formats: ALL_FORMATS, source: new BlobSource(selectedFile) });
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error('This file has no video track.');
+    if (!await track.canDecode()) throw new Error('This browser cannot decode this video format with the frame-accurate decoder.');
+    const width = await track.getDisplayWidth();
+    const height = await track.getDisplayHeight();
+    if (!width || !height) throw new Error('This video has no usable picture dimensions.');
+    const trackStart = await track.getFirstTimestamp();
+    const duration = (await track.computeDuration()) - trackStart;
+    const startSeconds = limitTimeRangeToggle.checked ? Number(rangeStartInput.value) : 0;
+    const endSeconds = limitTimeRangeToggle.checked && rangeEndInput.value.trim() !== ''
+      ? Number(rangeEndInput.value)
+      : duration;
+    if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) || startSeconds < 0 || endSeconds > duration || startSeconds >= endSeconds) {
+      throw new Error('Enter a valid start and end time within this video, with the end after the start.');
+    }
+
+    const scratchCanvas = document.createElement('canvas');
+    scratchCanvas.width = width;
+    scratchCanvas.height = height;
+    const scratchContext = scratchCanvas.getContext('2d', { willReadFrequently: true });
+    const sink = new VideoSampleSink(track);
+    const segmentStart = trackStart + startSeconds;
+    const segmentEnd = trackStart + endSeconds;
+    let backgroundPixels = null;
+    let compositePixels = null;
+    let previousPixels = null;
+    let frameCount = 0;
+
+    for await (const sample of sink.samples(segmentStart, segmentEnd)) {
+      let sourcePixels;
+      try {
+        sample.draw(scratchContext, 0, 0, width, height);
+        sourcePixels = new Uint8ClampedArray(scratchContext.getImageData(0, 0, width, height).data);
+      } finally {
+        sample.close();
+      }
+      if (requestId !== silhouetteBuildRequest) return;
+
+      if (frameCount === 0) {
+        backgroundPixels = sourcePixels;
+        compositePixels = new Uint8ClampedArray(sourcePixels);
+        if (!keepColour) {
+          for (let pixel = 0; pixel < compositePixels.length; pixel += 4) {
+            const gray = Math.round(0.299 * sourcePixels[pixel] + 0.587 * sourcePixels[pixel + 1] + 0.114 * sourcePixels[pixel + 2]);
+            compositePixels[pixel] = gray;
+            compositePixels[pixel + 1] = gray;
+            compositePixels[pixel + 2] = gray;
+            compositePixels[pixel + 3] = 255;
+          }
+        }
+      } else {
+        for (let pixel = 0; pixel < sourcePixels.length; pixel += 4) {
+          const previousGray = 0.299 * previousPixels[pixel] + 0.587 * previousPixels[pixel + 1] + 0.114 * previousPixels[pixel + 2];
+          const currentGray = 0.299 * sourcePixels[pixel] + 0.587 * sourcePixels[pixel + 1] + 0.114 * sourcePixels[pixel + 2];
+          if (Math.abs(currentGray - previousGray) < threshold) continue;
+          const backgroundGray = 0.299 * backgroundPixels[pixel] + 0.587 * backgroundPixels[pixel + 1] + 0.114 * backgroundPixels[pixel + 2];
+          const previousDeviation = Math.abs(previousGray - backgroundGray);
+          const currentDeviation = Math.abs(currentGray - backgroundGray);
+          if (Math.max(previousDeviation, currentDeviation) < Math.max(1, threshold * 0.5)) continue;
+          const source = previousDeviation > currentDeviation ? previousPixels : sourcePixels;
+          if (keepColour) {
+            compositePixels[pixel] = source[pixel];
+            compositePixels[pixel + 1] = source[pixel + 1];
+            compositePixels[pixel + 2] = source[pixel + 2];
+          } else {
+            const gray = Math.round(0.299 * source[pixel] + 0.587 * source[pixel + 1] + 0.114 * source[pixel + 2]);
+            compositePixels[pixel] = gray;
+            compositePixels[pixel + 1] = gray;
+            compositePixels[pixel + 2] = gray;
+          }
+          compositePixels[pixel + 3] = 255;
+        }
+      }
+      previousPixels = sourcePixels;
+      frameCount += 1;
+      if (frameCount % 4 === 0) {
+        silhouetteCompositeStatus.textContent = 'Processed ' + frameCount + ' of about ' + differenceFrameTimestamps.length + ' frames…';
+        await new Promise(requestAnimationFrame);
+      }
+    }
+    if (requestId !== silhouetteBuildRequest) return;
+    if (frameCount < 2 || !compositePixels) throw new Error('The selected section needs at least two decoded frames.');
+    silhouetteCompositeCanvas.width = width;
+    silhouetteCompositeCanvas.height = height;
+    const resultContext = silhouetteCompositeCanvas.getContext('2d');
+    resultContext.putImageData(new ImageData(compositePixels, width, height), 0, 0);
+    silhouetteCompositeResult.hidden = false;
+    saveSilhouetteCompositeButton.disabled = false;
+    silhouetteCompositeStatus.textContent = frameCount + ' frames processed at threshold ' + threshold +
+      ' · source pixels copied from the appropriate side of each changed pair · ' + (keepColour ? 'colour' : 'monochrome') + ' output.';
+  } catch (error) {
+    if (requestId === silhouetteBuildRequest) {
+      silhouetteCompositeStatus.textContent = 'Composite stopped: ' + (error?.message || error);
+    }
+  } finally {
+    await input?.dispose?.();
+    if (requestId === silhouetteBuildRequest) {
+      buildSilhouetteCompositeButton.disabled = !selectedFile || !thresholdedSilhouetteToggle.checked || differenceFrameTimestamps.length < 2;
+    }
+  }
+}
+
+function updateDifferenceToolsVisibility() {
+  differenceViewerControls.hidden = !differenceViewerToggle.checked && !thresholdedSilhouetteToggle.checked;
+  thresholdedSilhouetteControls.hidden = !thresholdedSilhouetteToggle.checked;
   resetFrameDifferenceViewer();
+}
+
+differenceViewerToggle.addEventListener('change', updateDifferenceToolsVisibility);
+thresholdedSilhouetteToggle.addEventListener('change', updateDifferenceToolsVisibility);
+silhouetteThresholdInput.addEventListener('input', () => {
+  silhouetteBuildRequest += 1;
+  silhouetteThresholdValue.textContent = silhouetteThresholdInput.value;
+  silhouetteCompositeResult.hidden = true;
+  saveSilhouetteCompositeButton.disabled = true;
+  buildSilhouetteCompositeButton.disabled = !selectedFile || !thresholdedSilhouetteToggle.checked || differenceFrameTimestamps.length < 2;
+  if (thresholdedSilhouetteToggle.checked) {
+    silhouetteCompositeStatus.textContent = 'Threshold changed. Preview the mask, then rebuild the composite.';
+    renderDifferenceFrame();
+  }
 });
 loadFrameDifferencesButton.addEventListener('click', loadFrameDifferences);
 frameDifferenceSlider.addEventListener('input', () => setDifferenceFrameIndex(frameDifferenceSlider.value));
 previousFrameDifferenceButton.addEventListener('click', () => setDifferenceFrameIndex(Number(frameDifferenceSlider.value) - 1));
 nextFrameDifferenceButton.addEventListener('click', () => setDifferenceFrameIndex(Number(frameDifferenceSlider.value) + 1));
+buildSilhouetteCompositeButton.addEventListener('click', buildSilhouetteComposite);
+saveSilhouetteCompositeButton.addEventListener('click', saveSilhouetteComposite);
+
+updateDifferenceToolsVisibility();
 
 fileInput.addEventListener('change', () => {
   selectedFile = fileInput.files?.[0] || null;

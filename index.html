@@ -12,11 +12,11 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
     </script>
-    <link rel="stylesheet" href="styles.css?v=P4V12" />
+    <link rel="stylesheet" href="styles.css?v=P4V13" />
   </head>
   <body>
     <main class="app-shell">
-      <span class="build-id" aria-label="Build version">P4V12</span>
+      <span class="build-id" aria-label="Build version">P4V13</span>
       <header>
         <h1>Video projection</h1>
         <p class="intro">Create a brightness projection from your video. Choose a video, set optional frame groups, generate, then save the images you want. Your video stays on your device. Keep this tab open and visible during projection generation.</p>
@@ -105,6 +105,21 @@
         <div class="beta-feature">
           <label><input id="enable-frame-difference-viewer" type="checkbox" /> Frame-to-frame difference viewer (temporary)</label>
           <p class="options-note">Shows the absolute grayscale difference between each frame and the next. Use Previous, Next, or the slider to step through pairs. Uses the Start and end time range above when selected; otherwise it uses the full video. Camera movement also appears as a difference.</p>
+          <label><input id="enable-thresholded-silhouette" type="checkbox" /> Thresholded silhouette composite (experimental)</label>
+          <p class="options-note">Threshold adjacent-frame differences, then copy original source pixels for the selected silhouettes onto a fixed background. No min/max projection or automatic speck removal.</p>
+          <div id="thresholded-silhouette-controls" hidden>
+            <label for="silhouette-threshold">Difference threshold <output id="silhouette-threshold-value">20</output> / 255</label>
+            <input id="silhouette-threshold" class="difference-frame-slider" type="range" min="1" max="255" value="20" />
+            <p class="options-note">The pair preview becomes a black-and-white threshold mask. Build uses the first frame in the selected section as the background and keeps the original pixel values from whichever pair frame differs more from that background. Start before the bird appears if possible. Camera movement can still trigger changes.</p>
+            <label class="silhouette-output-option"><input id="silhouette-monochrome" type="checkbox" checked /> Monochrome output</label>
+            <p class="options-note">Turn this off to preserve source colour.</p>
+            <button id="build-silhouette-composite" class="secondary beta-button" type="button" disabled>Build silhouette composite</button>
+            <p id="silhouette-composite-status" class="options-note" role="status">Load frame pairs to preview the threshold.</p>
+            <div id="silhouette-composite-result" hidden>
+              <canvas id="silhouette-composite-canvas" aria-label="Thresholded source-pixel silhouette composite"></canvas>
+              <button id="save-silhouette-composite" class="secondary beta-button" type="button" disabled>Save silhouette composite</button>
+            </div>
+          </div>
           <div id="frame-difference-controls" hidden>
             <button id="load-frame-differences" class="secondary beta-button" type="button" disabled>Load frame pairs</button>
             <p id="frame-difference-status" class="options-note" role="status">Choose a video first.</p>
@@ -162,6 +177,6 @@
       <canvas id="frame-canvas" hidden></canvas>
     </main>
     <script src="https://cdn.jsdelivr.net/pyodide/v0.28.1/full/pyodide.js"></script>
-    <script src="app.js?v=P4V12"></script>
+    <script src="app.js?v=P4V13"></script>
   </body>
 </html>
